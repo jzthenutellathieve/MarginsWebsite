@@ -1,5 +1,3 @@
-const fs = require('node:fs');
-const path = require('node:path');
 const {randomUUID, createHmac} = require('node:crypto');
 
 const BUCKET = 'community-media';
@@ -7,7 +5,6 @@ const AVATARS = 'community-avatars';
 const MAX_IMAGE = 2 * 1024 * 1024;
 const MAX_BODY = 3 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const NOTE_ID = /^[a-z0-9][a-z0-9-]{0,99}$/;
 const ACCESS = '__Host-margins-access';
 const REFRESH = '__Host-margins-refresh';
 const REFRESH_LIFETIME = 365 * 24 * 60 * 60;
@@ -28,9 +25,6 @@ function configFrom(env) {
   const anon = (env.SUPABASE_ANON_KEY || '').trim();
   const service = (env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   return {url, anon, service, ready: valid && !!anon && !!service && env.COMMUNITY_ENABLED === 'true' && (!env.VERCEL_ENV || env.VERCEL_ENV === 'production')};
-}
-function staticNoteIds() {
-  return new Set(fs.readdirSync(path.join(__dirname, '../content/field-notes')).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)));
 }
 function text(value, max, required = true) {
   if (typeof value !== 'string') fail(400, 'Invalid text');
@@ -148,11 +142,7 @@ function createBackend({env = process.env, fetchImpl = fetch} = {}) {
     deleteAvatar:objectPath => request('/storage/v1/object/' + AVATARS, {method:'DELETE',body:{prefixes:[objectPath]}}),
     syncOwner:() => rpc('community_sync_owner', {}),
     isAdmin:async id => (await table('community_admins', 'select=user_id&user_id=eq.' + id + '&limit=1')).length === 1,
-    ensureStatic:id => table('community_targets', 'on_conflict=note_id', {method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:{note_id:id,published:true}}),
-    target:async id => (await table('community_targets','select=note_id,published&note_id=eq.' + id + '&limit=1'))[0] || null,
-    noteState:(id,userId) => rpc('community_note_state',{p_target_id:id,p_user_id:userId || null}),
     listNotes:(mode,userId) => table('community_notes', 'select=*&order=date.desc,created_at.desc&limit=100&' + (mode === 'mine' ? 'author_id=eq.' + userId : 'status=eq.' + (mode === 'review' ? 'pending' : 'published'))),
-    listComments:(id,review = false) => table('community_comments', 'select=*&order=created_at.' + (review ? 'desc' : 'asc') + '&limit=100&status=eq.' + (review ? 'pending' : 'published') + (id ? '&note_id=eq.' + id : '')),
     uploadRow:async objectPath => (await table('community_uploads','select=*&path=eq.' + encodeURIComponent(objectPath) + '&limit=1'))[0] || null,
     upload:async (objectPath,userId,info) => {
       await request('/storage/v1/object/' + BUCKET + '/' + objectPath, {method:'POST',body:info,binary:true,headers:{'x-upsert':'false'}});
@@ -169,13 +159,10 @@ function createBackend({env = process.env, fetchImpl = fetch} = {}) {
       return url.href;
     },
     submit:payload => rpc('community_submit_note',payload),
-    like:(id,userId,liked) => rpc('community_set_like',{p_target_id:id,p_user_id:userId,p_liked:liked}),
-    comment:(id,userId,value) => table('community_comments','',{method:'POST',body:{note_id:id,author_id:userId,text:value,status:'pending'}}),
-    view:(id,eventId) => rpc('community_record_view',{p_target_id:id,p_event_id:eventId}),
     moderate:(kind,id,approve,adminId) => rpc('community_moderate',{p_kind:kind,p_id:id,p_approve:approve,p_admin_id:adminId})
   };
 }
-function createHandler({env = process.env, backend = createBackend({env}), ids = staticNoteIds(), now = Date.now, uuid = randomUUID} = {}) {
+function createHandler({env = process.env, backend = createBackend({env}), now = Date.now, uuid = randomUUID} = {}) {
   const enabled = env.COMMUNITY_ENABLED === 'true' && backend.ready && (!env.VERCEL_ENV || env.VERCEL_ENV === 'production');
   const secret = env.SUPABASE_SERVICE_ROLE_KEY || 'unconfigured';
   const hash = value => createHmac('sha256',secret).update(value).digest('hex');
@@ -226,13 +213,6 @@ function createHandler({env = process.env, backend = createBackend({env}), ids =
     const [avatar,background]=await Promise.all([sign(user.avatarPath),sign(user.backgroundPath)]);
     return {id:user.id,name:user.name,avatar,bio:user.bio,backgroundColor:user.backgroundColor,background,isAdmin:user.isAdmin,membership:user.membership,isMember:user.isMember};
   }
-  async function target(value) {
-    if (typeof value !== 'string' || !NOTE_ID.test(value)) fail(400,'Invalid field note');
-    if (ids.has(value)) await backend.ensureStatic(value);
-    const result = await backend.target(value);
-    if (!result?.published) fail(404,'Field note not found');
-    return value;
-  }
   async function authorName(id,cache) {
     if (!cache.has(id)) cache.set(id, (await backend.profile(id))?.name || 'Member');
     return cache.get(id);
@@ -261,6 +241,7 @@ function createHandler({env = process.env, backend = createBackend({env}), ids =
         if (!ORIGINS.has(req.headers.origin) || req.headers['sec-fetch-site'] === 'cross-site') fail(403,'Use The Margins website');
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) fail(415,'JSON required');
       }
+      if (['note','like','comment','view'].includes(action)) fail(410,'Interactions on notes are closed');
       if (!enabled) {
         if (req.method === 'GET' && action === 'session') return reply(res,200,{ready:false,user:null});
         if (req.method === 'GET' && action === 'feed') return reply(res,200,{ready:false,notes:[]});
@@ -274,7 +255,7 @@ function createHandler({env = process.env, backend = createBackend({env}), ids =
       const client = req.headers['x-vercel-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
       await limit('ip:' + client + ':' + (req.method === 'GET' ? 'read' : action), action === 'request-code' ? 5 : action === 'verify' ? 12 : action === 'upload' ? 20 : 180, action === 'request-code' || action === 'verify' ? 600 : action === 'upload' ? 3600 : 60);
       if (req.method === 'GET') {
-        if (!['session','feed','note','mine','review'].includes(action)) fail(404,'Unknown action');
+        if (!['session','feed','mine','review'].includes(action)) fail(404,'Unknown action');
         if (nav) return reply(res,200,{ready:true,signedIn:!!await verifiedSession(req,res)});
         const user = action === 'feed' ? null : await identity(req,res);
         if (action === 'session') {
@@ -282,20 +263,12 @@ function createHandler({env = process.env, backend = createBackend({env}), ids =
           return reply(res,200,{ready:true,user:writer ? (user && {id:user.id,name:user.name,isMember:true}) : await publicUser(user)});
         }
         if (action === 'feed') return reply(res,200,{notes:await notesFor('feed',null)});
-        if (action === 'note') {
-          const id = await target(url.searchParams.get('id'));
-          const rows = await backend.listComments(id); const names = new Map();
-          const comments = await Promise.all(rows.filter(c => c.status === 'published').map(async c => ({id:c.id,name:await authorName(c.author_id,names),text:c.text,createdAt:c.created_at})));
-          return reply(res,200,{...await backend.noteState(id,user?.id),comments,canModerate:!!user?.isAdmin});
-        }
         if (!user) fail(401,'Sign in to continue');
         if (action === 'mine') return reply(res,200,{notes:await notesFor('mine',user)});
         if (!user.isAdmin) fail(403,'Editor access required');
-        const names = new Map();
-        const comments = await Promise.all((await backend.listComments(null,true)).map(async c => ({id:c.id,noteId:c.note_id,name:await authorName(c.author_id,names),text:c.text,createdAt:c.created_at,status:c.status})));
-        return reply(res,200,{notes:await notesFor('review',user),comments});
+        return reply(res,200,{notes:await notesFor('review',user)});
       }
-      if (!['request-code','verify','logout','like','comment','view','upload','submit','moderate','profile','appearance'].includes(action)) fail(404,'Unknown action');
+      if (!['request-code','verify','logout','upload','submit','moderate','profile','appearance'].includes(action)) fail(404,'Unknown action');
       const body = await readBody(req,['upload','profile','appearance'].includes(action) ? MAX_BODY : 32000);
       if (action === 'request-code') {
         const address = email(body.email); await limit('email:' + address,3,600);
@@ -328,15 +301,9 @@ function createHandler({env = process.env, backend = createBackend({env}), ids =
         if (token) { try { await backend.logout(token); } catch (error) { if (![401,403].includes(error.status)) throw error; } }
         return reply(res,200,{message:'Signed out'});
       }
-      if (action === 'view') {
-        const id = await target(body.id);
-        if (typeof body.eventId !== 'string' || !UUID.test(body.eventId)) fail(400,'Invalid page-view ID');
-        const result = await backend.view(id,body.eventId);
-        return reply(res,200,{views:result.views});
-      }
       const user = await identity(req,res);
       if (!user) fail(401,'Sign in to continue');
-      await limit('user:' + user.id + ':' + action, action === 'submit' ? 10 : ['upload','comment','profile','appearance'].includes(action) ? 20 : 120, ['submit','upload','comment','profile','appearance'].includes(action) ? 3600 : 60);
+      await limit('user:' + user.id + ':' + action, action === 'submit' ? 10 : ['upload','profile','appearance'].includes(action) ? 20 : 120, ['submit','upload','profile','appearance'].includes(action) ? 3600 : 60);
       if (action === 'appearance') {
         if (Object.keys(body).some(k => !['bio','backgroundColor','background'].includes(k))) fail(400,'Invalid profile setting');
         const bio=text(body.bio,240,false), color=body.backgroundColor;
@@ -373,14 +340,6 @@ function createHandler({env = process.env, backend = createBackend({env}), ids =
         }
         return reply(res,200,{user:await publicUser({...user,name,avatarPath:result.avatar_path}),message:'Profile saved.'});
       }
-      if (action === 'like') {
-        if (typeof body.liked !== 'boolean') fail(400,'Choose a like state');
-        return reply(res,200,await backend.like(await target(body.id),user.id,body.liked));
-      }
-      if (action === 'comment') {
-        const value = text(body.text,2000); await backend.comment(await target(body.id),user.id,value);
-        return reply(res,201,{message:'Your comment is awaiting review.',status:'pending'});
-      }
       if (action === 'upload') {
         const info = imageInfo(body.base64,body.mime);
         const objectPath = user.id + '/' + uuid() + '.' + info.ext;
@@ -405,11 +364,11 @@ function createHandler({env = process.env, backend = createBackend({env}), ids =
         return reply(res,201,{...result,message:'Your field note is awaiting review.'});
       }
       if (!user.isAdmin) fail(403,'Editor access required');
-      if (!['note','comment'].includes(body.kind) || typeof body.approve !== 'boolean' || typeof body.id !== 'string' || !(body.kind === 'note' ? /^community-[a-f0-9-]{36}$/.test(body.id) : UUID.test(body.id))) fail(400,'Invalid moderation action');
+      if (body.kind !== 'note' || typeof body.approve !== 'boolean' || typeof body.id !== 'string' || !/^community-[a-f0-9-]{36}$/.test(body.id)) fail(400,'Invalid moderation action');
       return reply(res,200,await backend.moderate(body.kind,body.id,body.approve,user.id));
     } catch (error) {
       return reply(res,error instanceof PublicError ? error.status : 503,{error:error instanceof PublicError ? error.message : 'Member features are temporarily unavailable. Please try again later.'});
     }
   };
 }
-module.exports = {createHandler,createBackend,configFrom,imageInfo,staticNoteIds,PublicError,ProviderError,MAX_IMAGE,MAX_BODY};
+module.exports = {createHandler,createBackend,configFrom,imageInfo,PublicError,ProviderError,MAX_IMAGE,MAX_BODY};

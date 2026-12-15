@@ -4,7 +4,7 @@ const { escapeText, pages, articlePath } = require('./site-utils.cjs');
 const { renderArticle } = require('./render-article.cjs');
 const { schemaAuthors } = require('./article-authors.cjs');
 const { schemaDates } = require('./article-dates.cjs');
-const { contributeUrl, joinUrl, renderNotes, renderMembers, renderNotePreview } = require('./field-notes.cjs');
+const { contributeUrl, joinUrl, renderNotes, renderMembers, renderNotePreview, renderTuasPhotos, relatedNotes } = require('./field-notes.cjs');
 const { prepareNoteMedia } = require('./prepare-note-media.cjs');
 const { estimateReadingTime } = require('./reading-time.cjs');
 const { renderHome, collectionPages, readNext } = require('./editorial.cjs');
@@ -59,7 +59,8 @@ for (const article of articles) {
 function hydrateCommunity(html) {
   return html.replace('{{fieldNotes}}', () => renderNotes(fieldNotes, members))
     .replaceAll('{{accountLabels}}', accountLabels)
-    .replace('{{members}}', () => renderMembers(members))
+    .replace('{{members}}', () => renderMembers(members, fieldNotes, articles))
+    .replace('{{tuasPhotos}}', () => renderTuasPhotos(fieldNotes, members))
     .replace('{{fieldNotePreview}}', () => renderNotePreview(fieldNotes, members))
     .replaceAll('{{contributeUrl}}', escapeText(contributeUrl))
     .replaceAll('{{joinUrl}}', escapeText(joinUrl));
@@ -157,7 +158,7 @@ for (const article of articles) {
   const directory = path.join(out, pathname);
   fs.mkdirSync(directory, { recursive: true });
   const back = '<a class="mj-back md-nav-link" href="/articles/">← Back to Articles</a>';
-  const body = `<section class="mj-reader" data-mj-page="reader" aria-label="Article"><div class="md-reading-progress" data-mj-reading-progress aria-hidden="true"></div>${back}<article data-mj-reader-content>${renderArticle(article, snippets, assets)}</article>${readNext(article, articles, assets)}</section>`;
+  const body = `<section class="mj-reader" data-mj-page="reader" aria-label="Article"><div class="md-reading-progress" data-mj-reading-progress aria-hidden="true"></div>${back}<article data-mj-reader-content>${renderArticle(article, snippets, assets)}</article>${relatedNotes(article, fieldNotes, members) || readNext(article, articles, assets)}</section>`;
   fs.writeFileSync(path.join(directory, 'index.html'), documentFor({
     title: `${article.title} | The Margins`, pathname, body, active: 'reporting', summary: article.excerpt || article.subtitle, article
   }));

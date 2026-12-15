@@ -29,9 +29,8 @@ test('member journey: stable first paint, inline login, durable draft and profil
     uploadAvatar:async(key,image)=>images.set(key,image),deleteAvatar:async key=>images.delete(key),sign:async(key,bucket)=>'https://images.example.test/'+bucket+'/'+key,
     upload:async(key,uid,info)=>uploads.set(key,{user_id:uid,width:info.width,height:info.height}),uploadRow:async key=>uploads.get(key),
     submit:async p=>{notes.push({id:p.p_id,author_id:p.p_user_id,title:p.p_title,text:p.p_text,date:p.p_date,media:p.p_media,status:'pending'});return {id:p.p_id,status:'pending'};},
-    listNotes:async(mode,uid)=>mode==='mine'?notes.filter(n=>n.author_id===uid):[],listComments:async()=>[],
-    target:async()=>({published:true}),ensureStatic:async()=>{},noteState:async()=>({likes:0,liked:false,views:0}),view:async()=>({views:0})};
-  const handler=createHandler({env:{COMMUNITY_ENABLED:'true',VERCEL_ENV:'production',SUPABASE_SERVICE_ROLE_KEY:'fixture'},backend,ids:new Set()});
+    listNotes:async(mode,uid)=>mode==='mine'?notes.filter(n=>n.author_id===uid):[]};
+  const handler=createHandler({env:{COMMUNITY_ENABLED:'true',VERCEL_ENV:'production',SUPABASE_SERVICE_ROLE_KEY:'fixture'},backend});
   t.after(()=>pages.forEach(p=>p.window.close()));
   function open(route,gate){
     const url=new URL(route,origin), d=new JSDOM(read('dist'+url.pathname+'index.html'),{url:url.href,runScripts:'outside-only',cookieJar:jar,pretendToBeVisual:true});pages.push(d);

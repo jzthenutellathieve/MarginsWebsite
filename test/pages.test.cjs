@@ -158,3 +158,61 @@ test('retired housing project leaves no public page, project description or inbo
   assert.ok(paths.includes('/articles/after-cws-orange-county/'));
   assert.match(output('/projects/'), /href="\/projects\/water\/"/);
 });
+
+test('Notes keep their composer and complete signed photos without social controls', () => {
+  const {JSDOM} = require('jsdom');
+  const {window} = new JSDOM(output('/field-notes/'));
+  const doc = window.document;
+  const notes = fs.readdirSync(path.join(root,'content/field-notes')).filter(name => name.endsWith('.json'));
+  assert.equal(doc.querySelectorAll('#community-feed article[data-note-id]').length, notes.length);
+  assert.ok(doc.querySelector('#share-a-note [data-note-composer]'));
+  assert.equal(doc.querySelector('[data-note-interactions],.community-actions,.community-comment-panel'),null);
+  assert.doesNotMatch(doc.querySelector('#community-feed').textContent,/\b(likes?|comments?|\d+ views?)\b/i);
+  const cws = doc.getElementById('2026-08-cws-farewell');
+  assert.match(cws.textContent, /Thank you for the past year\./);
+  assert.match(cws.querySelector('img').src, /cws-closure-email\.png$/);
+  assert.ok(output('/').includes('cws-welcoming-discussion.jpg'));
+  window.close();
+});
+
+test('credited photos on Journal, About and story pages link to matching notes and authors', () => {
+  const {JSDOM} = require('jsdom');
+  const {articleAuthors} = require('../scripts/article-authors.cjs');
+  const page = url => new JSDOM(output(url), {url:'https://themarginsjournals.com' + url}).window;
+  const notes = page('/field-notes/');
+  const about = page('/about/');
+  for (const item of about.document.querySelectorAll('.md-member')) {
+    const sample = item.querySelector('.md-member-work');
+    if (!sample) continue;
+    const url = sample.getAttribute('href');
+    if (url.startsWith('/field-notes/#')) {
+      const target = notes.document.getElementById(sample.hash.slice(1));
+      assert.ok(target.querySelector('a[href="/about/#'+item.id+'"]'),item.id);
+    } else {
+      const article = articles.find(a => articlePath(a) === url);
+      assert.ok(articleAuthors(article).some(a => a.name === item.querySelector('h3').textContent));
+    }
+  }
+  assert.ok(about.document.querySelector('#member-barry a[href="/field-notes/#2026-07-25-tuas"]'));
+  assert.ok(about.document.querySelector('#member-billie-zhu a[href="/articles/midterms-refugee-policy/"]'));
+  assert.equal(about.document.querySelectorAll('.md-tuas img').length,2);
+  for (const url of ['/', ...articles.map(articlePath)]) {
+    const window = page(url);
+    const doc = window.document;
+    const links = doc.querySelectorAll('.md-contributors a,.md-note-preview h3 a');
+    if (url === '/' || url === '/articles/after-wang-fuk-court/') assert.equal(links.length,3);
+    if (url === '/articles/after-cws-orange-county/') assert.equal(links.length,1);
+    for (const link of links) {
+      const origin = link.closest('.md-note-preview') || link;
+      const target = notes.document.getElementById(link.hash.slice(1));
+      assert.ok(target);
+      for (const author of target.querySelectorAll('header .md-note-meta a')) {
+        assert.ok(origin.textContent.includes(author.textContent),url);
+      }
+      assert.equal(origin.querySelector('time').dateTime,target.querySelector('time').dateTime);
+      assert.ok([...target.querySelectorAll('img')].some(img => img.src === origin.querySelector('img').src));
+    }
+    window.close();
+  }
+  notes.close(); about.close();
+});

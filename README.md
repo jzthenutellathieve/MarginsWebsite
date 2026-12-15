@@ -35,10 +35,9 @@ match a member ID. Their byline links to the Contributors section of `/about/`. 
 includes a role, without follower or following counts. Research mentorship
 is acknowledged separately under Special thanks.
 
-Notes on Displacement supports photo submissions, comments and likes. Signed-in
-members can write notes. The page no longer requests or displays view counts.
-Full articles are
-sent to the editor by email. Submitted notes and comments await editorial review.
+Signed-in members can submit text and photos to Notes on Displacement for
+editorial review. Notes have no likes, comments or view counts. Journal articles
+retain their independent view counts. Full articles go to the editor by email.
 Approved submissions are served dynamically; publishing a member's note does not
 require rebuilding the journal. Existing notes remain readable without JavaScript.
 The account service uses Supabase Auth, Postgres and private image storage; see

@@ -8,8 +8,7 @@
   const accountLinks = [...document.querySelectorAll('[data-community-account]')];
   const contributeLinks = [...document.querySelectorAll('[data-community-contribute]')];
   const availability = document.querySelector('[data-community-status]');
-  const state = {ready:false, user:null, notes:new Map()};
-  const visibleNotes = new Set();
+  const state = {ready:false, user:null};
   const acceptedImages = new Set(['image/jpeg', 'image/png', 'image/webp']);
   let fieldSequence = 0;
   let accountUI;
@@ -17,7 +16,6 @@
   const editorBindings = new WeakMap();
   let sessionGeneration = 0, sessionKnown = false, unavailable = false;
   let notesStarted = false;
-  let observer;
 
   function element(tag, text, className) {
     const item = document.createElement(tag);
@@ -181,7 +179,6 @@
   function showUnavailable(text) {
     state.ready = false;
     unavailable=true;
-    document.querySelectorAll('[data-note-interactions]').forEach(item => { item.hidden = true; });
     if (availability) message(availability, text);
     const host = account || noteWriter;
     if (!host) return;
@@ -191,145 +188,6 @@
     if (!availability) notice.append(element('p',text,'community-status'));
     retry.addEventListener('click',()=>{notice.remove();syncSession();});
     notice.append(retry); host.append(notice);
-  }
-
-  function signInPrompt(target) {
-    target.replaceChildren(document.createTextNode('Please '));
-    const link = element('a', 'sign in');
-    link.href = '/account/';
-    target.append(link, document.createTextNode(' to take part.'));
-  }
-
-  function countLabel(count, singular, plural = singular + 's') {
-    return Number.isSafeInteger(count) && count >= 0 ? count.toLocaleString('en-US') + ' ' + (count === 1 ? singular : plural) : '';
-  }
-
-  function updateCounts(noteState) {
-    const data = noteState.data;
-    noteState.like.textContent = countLabel(data.likes, 'like') || 'Like';
-    noteState.like.setAttribute('aria-pressed', String(Boolean(data.liked)));
-    noteState.like.setAttribute('aria-label', (data.liked ? 'Unlike this field note' : 'Like this field note') + (Number.isSafeInteger(data.likes) ? ' · ' + countLabel(data.likes, 'like') : ''));
-    const comments = Array.isArray(data.comments) ? data.comments : [];
-    noteState.commentsButton.textContent = countLabel(comments.length, 'comment');
-  }
-
-  function renderComments(noteState) {
-    const panel = noteState.commentsPanel;
-    panel.replaceChildren();
-    const comments = Array.isArray(noteState.data.comments) ? noteState.data.comments : [];
-    const list = element('ol', null, 'community-comments');
-    comments.forEach(comment => {
-      const item = element('li');
-      const meta = element('p', null, 'community-comment-meta');
-      meta.append(element('strong', comment.name || 'Reader'));
-      if (dateLabel(comment.createdAt)) meta.append(document.createTextNode(' · ' + dateLabel(comment.createdAt)));
-      item.append(meta, element('p', comment.text || '', 'community-comment-text'));
-      list.append(item);
-    });
-    panel.append(comments.length ? list : element('p', 'No published comments yet.', 'community-help'));
-    if (!state.user) {
-      const prompt = status();
-      signInPrompt(prompt);
-      panel.append(prompt);
-      return;
-    }
-    const form = element('form', null, 'community-comment-form');
-    const text = field('Leave a comment', 'textarea', {required:true, maxLength:2000, rows:3});
-    const help = element('p', 'Comments are reviewed before they appear.', 'community-help');
-    const submit = button('Send for review', 'submit');
-    const feedback = status();
-    form.append(text.wrap, help, submit, feedback);
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      if (!form.reportValidity()) return;
-      const value = text.input.value.trim();
-      if (!value) { message(feedback, 'Please write a comment first.', true); return; }
-      submit.disabled = true;
-      message(feedback, 'Sending your comment…');
-      try {
-        await api('comment', {id:noteState.id, text:value});
-        text.input.value = '';
-        message(feedback, 'Your comment was sent for review. It will appear after approval.');
-      } catch (error) { message(feedback, errorMessage(error), true); }
-      finally { submit.disabled = false; }
-    });
-    panel.append(form);
-  }
-
-  function renderInteractions(noteState) {
-    const box = noteState.box;
-    const bar = element('div', null, 'community-actions');
-    noteState.like = button('Like');
-    noteState.commentsButton = button('Comments');
-    noteState.commentsButton.setAttribute('aria-expanded', 'false');
-    noteState.feedback = status();
-    noteState.commentsPanel = element('div', null, 'community-comment-panel');
-    noteState.commentsPanel.id = 'community-comments-' + (++fieldSequence);
-    noteState.commentsPanel.hidden = true;
-    noteState.commentsButton.setAttribute('aria-controls', noteState.commentsPanel.id);
-    bar.append(noteState.like, noteState.commentsButton);
-    box.replaceChildren(bar, noteState.feedback, noteState.commentsPanel);
-    box.classList.add('community-interactions');
-    box.hidden = false;
-    updateCounts(noteState);
-    noteState.like.addEventListener('click', async () => {
-      if (!state.user) { signInPrompt(noteState.feedback); return; }
-      noteState.like.disabled = true;
-      try {
-        const result = await api('like', {id:noteState.id, liked:!noteState.data.liked});
-        if (typeof result.liked === 'boolean' && Number.isSafeInteger(result.likes)) {
-          noteState.data.liked = result.liked;
-          noteState.data.likes = result.likes;
-        } else {
-          noteState.data = await api('note', undefined, {id:noteState.id});
-        }
-        updateCounts(noteState);
-        message(noteState.feedback, '');
-      } catch (error) { message(noteState.feedback, errorMessage(error), true); }
-      finally { noteState.like.disabled = false; }
-    });
-    noteState.commentsButton.addEventListener('click', async () => {
-      const expanded = noteState.commentsPanel.hidden;
-      noteState.commentsPanel.hidden = !expanded;
-      noteState.commentsButton.setAttribute('aria-expanded', String(expanded));
-      if (!expanded) return;
-      renderComments(noteState);
-      try {
-        noteState.data = await api('note', undefined, {id:noteState.id});
-        updateCounts(noteState);
-        // Preserve a draft if the reader began typing while the request was pending.
-        if (!noteState.commentsPanel.querySelector('textarea')?.value) renderComments(noteState);
-      } catch (error) { message(noteState.feedback, errorMessage(error), true); }
-    });
-  }
-
-  function isVisible() {
-    return document.visibilityState === 'visible' && !document.prerendering;
-  }
-
-  async function loadNote(noteState) {
-    if (!state.ready || noteState.loading || noteState.data) return;
-    noteState.loading = true;
-    try {
-      noteState.data = await api('note', undefined, {id:noteState.id});
-      renderInteractions(noteState);
-    } catch {
-      // A failed community request must never remove the published note.
-      noteState.box.hidden = true;
-    } finally { noteState.loading = false; }
-  }
-
-  function attachNotes() {
-    document.querySelectorAll('article[data-note-id]').forEach(article => {
-      const id = article.dataset.noteId;
-      if (!id || state.notes.has(id)) return;
-      const box = article.querySelector('[data-note-interactions]');
-      if (!box) return;
-      const noteState = {id, article, box};
-      state.notes.set(id, noteState);
-      if (observer) observer.observe(article);
-      else loadNote(noteState);
-    });
   }
 
   async function loadFeed() {
@@ -345,16 +203,11 @@
         article.dataset.noteId = note.id;
         article.dataset.noteDate = String(note.date || '');
         if (window.location.hash === '#' + article.id) anchorTarget = article;
-        const box = element('div');
-        box.setAttribute('data-note-interactions', '');
-        box.hidden = true;
-        article.append(box);
         feed.append(article);
       });
       [...feed.querySelectorAll('article[data-note-id]')]
         .sort((a, b) => dateValue(b.dataset.noteDate).localeCompare(dateValue(a.dataset.noteDate)))
         .forEach(note => feed.append(note));
-      attachNotes();
       if (anchorTarget) anchorTarget.scrollIntoView({block:'start'});
     } catch {
       if (availability) message(availability, 'Notes could not be loaded. Please try again.');
@@ -375,7 +228,7 @@
     const code = field('Code from your email', 'text', {required:true, minLength:6, maxLength:10, inputMode:'numeric', autocomplete:'one-time-code', pattern:'[0-9]{6,10}'});
     const deliveryHelp = element('p', 'Look for an email from accounts@themarginsjournals.com, including in Spam or All Mail. Codes expire after 10 minutes.', 'community-help');
     const name = field('Display name (optional)', 'text', {maxLength:80, autocomplete:'nickname'});
-    const nameHelp = element('p', 'New here? Choose the name to show with your notes and comments. Leave this blank to keep your existing name.', 'community-help');
+    const nameHelp = element('p', 'New here? Choose the name to show with your notes. Leave this blank to keep your existing name.', 'community-help');
     const verifyButton = button('Sign in', 'submit');
     const changeEmail = button('Use another email');
     changeEmail.classList.add('community-button-quiet');
@@ -539,7 +392,7 @@
     const form = element('form', null, 'community-form');
     const name = field('Display name', 'text', {required:true,maxLength:80,autocomplete:'nickname',value:state.user.name});
     const photo = field('Profile photo', 'file', {accept:'image/jpeg,image/png,image/webp'});
-    const help = element('p', 'JPG, PNG or WebP, up to 2 MB. Your display name appears with your notes and comments.', 'community-help');
+    const help = element('p', 'JPG, PNG or WebP, up to 2 MB. Your display name appears with your notes.', 'community-help');
     const remove = button('Remove photo');
     remove.classList.add('community-button-quiet');
     remove.hidden = !state.user.avatar;
@@ -790,8 +643,8 @@
         const result = await api('review');
         list.replaceChildren();
         const notes = Array.isArray(result.notes) ? result.notes : [];
-        const comments = Array.isArray(result.comments) ? result.comments : [];
-        const addActions = (card, item, kind) => {
+        notes.forEach(note => {
+          const card = noteCard(note, true);
           const actions = element('div', null, 'community-form-actions');
           const approve = button('Approve');
           const reject = button('Reject');
@@ -802,33 +655,18 @@
           [approve, reject].forEach(control => control.addEventListener('click', async () => {
             approve.disabled = reject.disabled = true;
             try {
-              await api('moderate', {kind, id:item.id, approve:control === approve});
+              await api('moderate', {kind:'note', id:note.id, approve:control === approve});
               card.remove();
-              const label = {note:'Note', comment:'Comment'}[kind];
-              message(feedback, label + (control === approve ? ' approved.' : ' rejected.'));
-              if (kind === 'note') refreshMine();
+              message(feedback, control === approve ? 'Note approved.' : 'Note rejected.');
+              refreshMine();
             } catch (error) {
               message(itemFeedback, errorMessage(error), true);
               approve.disabled = reject.disabled = false;
             }
           }));
           list.append(card);
-        };
-        notes.forEach(note => addActions(noteCard(note, true), note, 'note'));
-        comments.forEach(comment => {
-          const card = element('article', null, 'community-submission');
-          card.append(element('h3', 'Comment by ' + (comment.name || 'Reader')));
-          if (comment.noteId) {
-            const context = element('p', null, 'community-help');
-            const link = element('a', comment.noteTitle || 'View the field note');
-            link.href = '/field-notes/#' + String(comment.noteId).replace(/[^a-zA-Z0-9_-]/g, '-');
-            context.append(link);
-            card.append(context);
-          }
-          card.append(element('p', comment.text || '', 'community-comment-text'));
-          addActions(card, comment, 'comment');
         });
-        message(feedback, notes.length || comments.length ? '' : 'There are no submissions awaiting review.');
+        message(feedback, notes.length ? '' : 'There are no submissions awaiting review.');
       } catch (error) { message(feedback, errorMessage(error), true); }
       finally { refreshButton.disabled = false; }
     }
@@ -903,10 +741,6 @@
     for (const host of [accountUI,noteWriter]) if (host) {
       loginCleanups.get(host)?.(); loginCleanups.delete(host); host.replaceChildren();
     }
-    for (const item of state.notes.values()) {
-      if (item.commentsPanel) { item.commentsPanel.replaceChildren(); item.commentsPanel.hidden=true; item.commentsButton.setAttribute('aria-expanded','false'); }
-      if (item.data) { item.data.liked=false; updateCounts(item); }
-    }
   }
   function acceptAuthChange(user) {
     ++sessionGeneration; clearPrivateUI(); state.user=user; state.ready=true; sessionKnown=true; unavailable=false;
@@ -916,22 +750,7 @@
   function startNotes() {
     if (!feed || notesStarted) return;
     notesStarted=true;
-    if ('IntersectionObserver' in window) {
-      observer = new window.IntersectionObserver(entries => {
-        entries.forEach(entry => {
-          if (entry.isIntersecting && entry.intersectionRatio > 0) {
-            visibleNotes.add(entry.target);
-            if (isVisible()) loadNote(state.notes.get(entry.target.dataset.noteId));
-          } else visibleNotes.delete(entry.target);
-        });
-      }, {threshold:[0, 0.1]});
-    }
-    attachNotes(); loadFeed();
-    const resume = () => {
-      if (isVisible()) visibleNotes.forEach(article => loadNote(state.notes.get(article.dataset.noteId)));
-    };
-    document.addEventListener('visibilitychange', resume);
-    document.addEventListener('prerenderingchange', resume);
+    loadFeed();
   }
   async function syncSession() {
     const generation=++sessionGeneration;

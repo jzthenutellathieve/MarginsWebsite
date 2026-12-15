@@ -5,8 +5,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/community.js": {
-      "maxDuration": 30,
-      "includeFiles": "content/field-notes/*.json"
+      "maxDuration": 30
     },
     "api/newsletter.js": {
       "maxDuration": 30

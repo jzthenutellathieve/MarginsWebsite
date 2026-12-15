@@ -136,7 +136,7 @@ class Element {
   reportValidity() { return true; }
 }
 
-function page({ ready = true, unavailable = false, notes = [], noteDetails = {}, user = null, responses = {} } = {}) {
+function page({ ready = true, unavailable = false, notes = [], user = null, responses = {} } = {}) {
   const document = new Element('document');
   document.ownerDocument = document;
   document.readyState = 'complete';
@@ -170,8 +170,7 @@ function page({ ready = true, unavailable = false, notes = [], noteDetails = {},
     ['static-older', '2026-06-01T00:00:00.000Z', 'Existing June note']
   ].map(([id, date, title]) => {
     const article = create('article', { 'data-note-id': id, 'data-note-date': date });
-    article.append(create('h2', {}, title), create('p', {}, 'The original published note remains readable.'),
-      create('div', { 'data-note-interactions': '' }));
+    article.append(create('h2', {}, title), create('p', {}, 'The original published note remains readable.'));
     feed.append(article);
     return article;
   });
@@ -198,11 +197,9 @@ function page({ ready = true, unavailable = false, notes = [], noteDetails = {},
     else if (action === 'status') payload = { ready };
     else if (action === 'session') payload = { ready,user };
     else if (action === 'feed') payload = { notes };
-    else if (action === 'note') payload = { likes: 0, liked: false, views: 0, comments: [], canModerate: false, ...noteDetails };
     else if (action === 'mine') payload = {notes:[]};
-    else if (action === 'review') payload = {requests:[], notes:[], comments:[]};
-    else if (action === 'like') payload = {likes:1, liked:true};
-    else if (['comment', 'moderate', 'request-code'].includes(action)) payload = {};
+    else if (action === 'review') payload = {notes:[]};
+    else if (['moderate', 'request-code'].includes(action)) payload = {};
     else throw new Error('Unexpected community request: ' + action);
     return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
   };
@@ -230,7 +227,7 @@ for (const scenario of [{ name: 'unconfigured storage', ready: false }, { name: 
     assert.equal(app.account.hidden, false);
     assert.equal(app.account.querySelectorAll('form').length, 0);
     assert.equal(app.accountLink.hidden, false);
-    assert.ok(app.staticNotes.every(note => note.querySelector('[data-note-interactions]').hidden));
+    assert.ok(app.staticNotes.every(note => !note.querySelector('[data-note-interactions]')));
     assert.equal(app.requests.length, 1);
     assert.equal(new URL(app.requests[0].url, 'https://themargins.example').searchParams.get('action'), 'session');
   });
@@ -252,12 +249,10 @@ test('published member notes merge with existing notes by publication date, newe
   assert.equal(app.accountLink.textContent, 'Log in / Sign up');
 });
 
-test('member notes and comments render literal text and skip unsafe media URLs', async () => {
+test('member notes render literal text and skip unsafe media URLs', async () => {
   const title = '<img src=x onerror="alert(1)">';
   const text = '<script>alert("note")</script>';
   const author = '<svg onload="alert(2)">Reader</svg>';
-  const commentName = '<img src=x onerror="alert(3)">';
-  const commentText = '<script>alert("comment")</script>';
   const safeSrc = 'https://project.supabase.co/storage/v1/object/sign/community-media/photo.jpg?token=signed';
   const app = page({ notes: [{ id: 'member-untrusted', title, text, date: '2026-09-01',
     author: { name: author }, media: [
@@ -265,16 +260,11 @@ test('member notes and comments render literal text and skip unsafe media URLs',
       { src: 'data:text/html,<script>alert(5)</script>', alt: 'Unsafe data' },
       { src: 'file:///etc/passwd', alt: 'Unsafe file' },
       { src: safeSrc, alt: 'A real photograph', width: 1200, height: 800 }
-    ] }], noteDetails: { comments: [{ id: 'comment-untrusted', name: commentName, text: commentText,
-      createdAt: '2026-09-02T12:00:00.000Z' }] } });
+    ] }] });
   await app.settle();
   const note = app.feed.querySelector('[data-note-id="member-untrusted"]');
   assert.ok(note, 'The member note is present');
   for (const value of [title, text, author]) assert.ok(note.textContent.includes(value), 'UGC is preserved as literal text: ' + value);
-  const commentButton = note.querySelectorAll('button').find(button => /comment/i.test(button.textContent));
-  if (commentButton) await commentButton.emit('click');
-  await app.settle();
-  for (const value of [commentName, commentText]) assert.ok(note.textContent.includes(value), 'Comment data is rendered as literal text: ' + value);
   assert.equal(note.querySelectorAll('script, svg').length, 0);
   assert.deepEqual(note.querySelectorAll('img').map(image => image.src), [safeSrc]);
   assert.equal(note.querySelector('img').alt, 'A real photograph');
@@ -289,14 +279,6 @@ test('a verified account opens the note composer without a membership applicatio
   assert.ok(app.account.querySelector('.community-editor'));
   assert.ok(app.account.querySelector('.community-mine'));
   assert.ok(app.requests.some(request => request.url.includes('action=mine')));
-  const note = app.staticNotes[0];
-  await note.querySelectorAll('button').find(button => button.getAttribute('aria-pressed') !== null).emit('click');
-  await note.querySelectorAll('button').find(button => /comment/i.test(button.textContent)).emit('click');
-  const comment = note.querySelector('.community-comment-form');
-  comment.querySelector('textarea').value = 'Thank you for sharing this.';
-  await comment.emit('submit');
-  assert.ok(app.requests.some(request => request.url.includes('action=like')));
-  assert.ok(app.requests.some(request => request.url.includes('action=comment')));
   assert.equal(app.account.querySelector('.community-membership'), null);
   assert.equal(app.account.querySelectorAll('section')[0].id, 'share-a-note');
   assert.deepEqual(app.account.querySelectorAll('.community-account-nav a').map(a => a.href), ['#share-a-note','#my-notes','#my-profile']);
@@ -400,8 +382,9 @@ test('a returning reader can verify without resetting their existing display nam
   assert.ok(app.account.querySelector('.community-editor'));
 });
 
-test('editors review notes and comments without a membership queue', async () => {
+test('editors can approve or reject notes and ignore legacy comment and membership queues', async () => {
   const notes = [{id:'community-one',title:'<script>A note</script>',text:'An observation.',date:'2026-09-27',media:[]}];
+  notes.push({...notes[0],id:'community-two'});
   const comments = [{id:'comment-two',name:'Two',text:'A comment.'}];
   const app = page({user:{id:'editor-id', name:'Jerry', isAdmin:true, isMember:true, membership:'approved'},
     responses:{review:{requests:[{id:'old-request',name:'Old applicant'}], notes, comments}}});
@@ -415,7 +398,7 @@ test('editors review notes and comments without a membership queue', async () =>
   await cards[1].querySelectorAll('button').find(button => button.textContent === 'Reject').emit('click');
   assert.deepEqual(app.requests.filter(request => request.url.includes('action=moderate')).map(request => JSON.parse(request.options.body)), [
     {kind:'note', id:'community-one', approve:true},
-    {kind:'comment', id:'comment-two', approve:false}
+    {kind:'note', id:'community-two', approve:false}
   ]);
   assert.equal(review.querySelectorAll('article').length, 0);
 });
@@ -445,13 +428,15 @@ test('the code step identifies the destination and resends only after the cooldo
   assert.equal(verify.hidden,true);
 });
 
-test('notes still show likes and comments but never display or submit views', async () => {
-  const app = page({ noteDetails: { likes: 3, views: 123, comments: [] } });
-  await app.settle();
-  assert.ok(app.requests.some(r => r.url.includes('action=note')));
-  assert.ok(!app.requests.some(r => r.url.includes('action=view')));
-  assert.doesNotMatch(app.feed.textContent, /123 views/);
-  assert.match(app.feed.textContent, /3 likes/i);
-  assert.match(app.feed.textContent, /comment/i);
-  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../public/community.js'), 'utf8'), /api\(['"]view['"]/);
+test('guests and members read static and submitted notes without social controls or per-note requests', async () => {
+  for (const user of [null, {id:'member',name:'Reader',isMember:true}]) {
+    const app = page({user, notes:[{id:'community-a',title:'A photo',date:'2026-09-01',author:{name:'Reader'}}]});
+    await app.settle();
+    assert.ok(app.feed.querySelector('[data-note-id="community-a"]'));
+    assert.equal(app.feed.querySelector('[data-note-interactions]'), null);
+    assert.doesNotMatch(app.feed.textContent, /likes?|comments?|views?/i);
+    const actions = app.requests.map(r => new URL(r.url, 'https://themargins.example').searchParams.get('action'));
+    assert.equal(actions.filter(a => a === 'feed').length, 1);
+    assert.ok(!actions.some(a => ['note','like','comment','view'].includes(a)));
+  }
 });

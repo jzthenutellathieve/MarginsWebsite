@@ -9,7 +9,7 @@ const origin = 'https://themarginsjournals.com';
 const env = {COMMUNITY_ENABLED:'true',VERCEL_ENV:'production',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1kAAAAASUVORK5CYII=';
 function backend(overrides = {}) {
-  const likes = new Set(), views = new Set(), uploads = new Map(), notes = [], comments = [], profiles = new Map(), avatars = new Map();
+  const uploads = new Map(), notes = [], profiles = new Map(), avatars = new Map();
   return {
     ready:true,ping:async () => [], rate:async () => ({allowed:true}),
     getUser:async token => {if(token !== 'valid') throw new ProviderError(401); return {id:userId,email:'member@example.com',email_confirmed_at:'2026-01-01',user_metadata:{isAdmin:true,role:'admin'}};},
@@ -25,22 +25,16 @@ function backend(overrides = {}) {
     deleteAvatar:async p => {avatars.delete(p);},
     membership:async () => ({status:'approved'}),requestMembership:async () => ({status:'pending'}),membershipRequests:async () => [],
     requestCode:async () => {}, verify:async () => ({access_token:'valid',refresh_token:'refresh',expires_in:3600}),logout:async () => {},
-    ensureStatic:async () => {}, target:async id => id === noteId ? {note_id:id,published:true} : null,
-    noteState:async () => ({likes:likes.size,liked:likes.has(userId),views:views.size}),
     listNotes:async mode => notes.filter(n => mode === 'mine' || n.status === (mode === 'review' ? 'pending' : 'published')),
-    listComments:async () => comments,
     uploadRow:async p => uploads.get(p),
     upload:async (p,id,info) => {uploads.set(p,{path:p,user_id:id,width:info.width,height:info.height,attached_note_id:null});},
     sign:async (p,bucket = 'community-media') => 'https://project.supabase.co/storage/v1/object/sign/' + bucket + '/' + p + '?token=short-lived',
     submit:async payload => {notes.push({...payload,id:payload.p_id,title:payload.p_title,text:payload.p_text,date:payload.p_date,media:payload.p_media,author_id:payload.p_user_id,status:'pending'}); return {id:payload.p_id,status:'pending'};},
-    like:async (id,uid,liked) => {liked ? likes.add(uid) : likes.delete(uid); return {likes:likes.size,liked};},
-    comment:async (id,uid,text) => {comments.push({id:eventId,note_id:id,author_id:uid,text,status:'pending'});},
-    view:async (id,event) => {views.add(id + event); return {views:views.size};},
     moderate:async () => {throw Error('Must not be called');},
-    ...overrides, _notes:notes,_comments:comments,_uploads:uploads,_profiles:profiles,_avatars:avatars
+    ...overrides, _notes:notes,_uploads:uploads,_profiles:profiles,_avatars:avatars
   };
 }
-function handler(db = backend(), options = {}) {return createHandler({env,backend:db,ids:new Set([noteId]),uuid:() => eventId,now:() => Date.parse('2026-09-28'),...options});}
+function handler(db = backend(), options = {}) {return createHandler({env,backend:db,uuid:() => eventId,now:() => Date.parse('2026-09-28'),...options});}
 async function call(fn, action, {method='GET',body,auth=false,headers={},query=''} = {}) {
   const req = {method,url:'/api/community?action=' + action + query,headers:{origin,'content-type':'application/json',...(auth ? {cookie:'__Host-margins-access=valid'} : {}),...headers},body};
   const response = {headers:{},setHeader(k,v){this.headers[k]=v;},end(value){this.body=JSON.parse(value);}};
@@ -62,9 +56,9 @@ test('disabled, preview and failed schema status fail closed without contacting 
 
 test('mutations require same origin, JSON, real authenticated user and editor role', async () => {
   const fn=handler();
-  assert.equal((await call(fn,'like',{method:'POST',body:{id:noteId,liked:true},headers:{origin:'https://evil.example'}})).statusCode,403);
-  assert.equal((await call(fn,'like',{method:'POST',body:{id:noteId,liked:true},headers:{'content-type':'text/plain'}})).statusCode,415);
-  assert.equal((await call(fn,'like',{method:'POST',body:{id:noteId,liked:true}})).statusCode,401);
+  assert.equal((await call(fn,'submit',{method:'POST',body:{},headers:{origin:'https://evil.example'}})).statusCode,403);
+  assert.equal((await call(fn,'submit',{method:'POST',body:{},headers:{'content-type':'text/plain'}})).statusCode,415);
+  assert.equal((await call(fn,'submit',{method:'POST',body:{}})).statusCode,401);
   assert.equal((await call(fn,'review',{auth:true})).statusCode,403);
   assert.equal((await call(fn,'moderate',{method:'POST',auth:true,body:{kind:'comment',id:eventId,approve:true}})).statusCode,403);
   const session=await call(fn,'session',{auth:true});
@@ -86,32 +80,23 @@ test('verify sets only secure HttpOnly cookies, validates provider identity, and
   assert.equal((await call(impersonator,'session',{auth:true})).body.user.isAdmin,false);
 });
 
-test('unknown notes and pending notes cannot receive public interactions or expose comments', async () => {
-  const fn=handler();
-  for(const action of ['like','comment','view']) {
-    const result=await call(fn,action,{method:'POST',auth:true,body:{id:'community-' + eventId,liked:true,text:'hello',eventId}});
-    assert.equal(result.statusCode,404);
+test('retired note actions cannot change data or expose old comments for any reader', async () => {
+  let calls = 0;
+  const fn = handler(backend({rate:async () => { calls++; return {allowed:true}; }}));
+  for (const auth of [false,true]) {
+    for (const id of [noteId,'community-' + eventId]) {
+      for (const action of ['like','comment','view']) {
+        const result = await call(fn,action,{method:'POST',auth,body:{id,liked:true,text:'Hello',eventId}});
+        assert.equal(result.statusCode,410);
+      }
+      const result = await call(fn,'note',{auth,query:'&id='+id});
+      assert.equal(result.statusCode,410);
+      assert.equal(result.body.comments,undefined);
+      assert.equal(result.headers['Content-Type'],'application/json; charset=utf-8');
+      assert.equal(result.headers['X-Content-Type-Options'],'nosniff');
+    }
   }
-  assert.equal((await call(fn,'note',{query:'&id=missing'})).statusCode,404);
-});
-
-test('likes are desired-state operations and view retries use the same event ID', async () => {
-  const fn=handler();
-  for(let i=0;i<2;i++) assert.deepEqual((await call(fn,'like',{method:'POST',auth:true,body:{id:noteId,liked:true}})).body,{likes:1,liked:true});
-  assert.deepEqual((await call(fn,'like',{method:'POST',auth:true,body:{id:noteId,liked:false}})).body,{likes:0,liked:false});
-  for(let i=0;i<2;i++) assert.deepEqual((await call(fn,'view',{method:'POST',body:{id:noteId,eventId}})).body,{views:1});
-});
-
-test('comments keep HTML as data, await review, and hide pending comments from public responses', async () => {
-  const db=backend();const fn=handler(db);const text='<img src=x onerror=alert(1)>';
-  assert.equal((await call(fn,'comment',{method:'POST',auth:true,body:{id:noteId,text}})).body.status,'pending');
-  assert.equal(db._comments[0].text,text);
-  assert.deepEqual((await call(fn,'note',{query:'&id='+noteId})).body.comments,[]);
-  db._comments[0].status='published';db._comments[0].created_at='2026-09-28T00:00:00Z';
-  const result=await call(fn,'note',{query:'&id='+noteId});
-  assert.equal(result.body.comments[0].text,text);
-  assert.equal(result.headers['Content-Type'],'application/json; charset=utf-8');
-  assert.equal(result.headers['X-Content-Type-Options'],'nosniff');
+  assert.equal(calls,0);
 });
 
 test('uploads validate image content, size and dimensions and submit only authenticated own unused paths', async () => {
@@ -136,8 +121,8 @@ test('uploads validate image content, size and dimensions and submit only authen
 
 test('limits and backend failures cannot leak internal errors, secrets, or make changes', async () => {
   const fn=handler();
-  assert.equal((await call(fn,'comment',{method:'POST',auth:true,body:{id:noteId,text:'x'.repeat(2001)}})).statusCode,400);
-  assert.equal((await call(fn,'comment',{method:'POST',auth:true,body:'x'.repeat(32001)})).statusCode,413);
+  assert.equal((await call(fn,'submit',{method:'POST',auth:true,body:{title:'Title',text:'x'.repeat(4001),permission:true,date:'2026-09-27',media:[]}})).statusCode,400);
+  assert.equal((await call(fn,'submit',{method:'POST',auth:true,body:'x'.repeat(32001)})).statusCode,413);
   assert.equal((await call(handler(backend({rate:async () => ({allowed:false})})),'request-code',{method:'POST',body:{email:'member@example.com'}})).statusCode,429);
   const down=await call(handler(backend({listNotes:async () => {throw Error('secret-service-role-key SQL');}})),'feed');
   assert.equal(down.statusCode,503);assert.doesNotMatch(JSON.stringify(down.body),/secret|SQL/);
@@ -153,11 +138,11 @@ test('only published photos receive public URLs; owners can see own pending subm
 
 test('REST adapter uses service-only atomic RPCs and never trusts client URLs', async () => {
   const calls=[];
-  const db=createBackend({env:{...env,SUPABASE_URL:'https://project.supabase.co',SUPABASE_ANON_KEY:'anon',SUPABASE_SERVICE_ROLE_KEY:'service'},fetchImpl:async (url,opts) => {calls.push([url,opts]);return {ok:true,status:200,headers:{get:() => null},text:async () => JSON.stringify({likes:1,liked:true,views:1})};}});
-  await db.like(noteId,userId,true);await db.view(noteId,eventId);
-  assert.match(calls[0][0],/rpc\/community_set_like$/);assert.match(calls[1][0],/rpc\/community_record_view$/);
+  const db=createBackend({env:{...env,SUPABASE_URL:'https://project.supabase.co',SUPABASE_ANON_KEY:'anon',SUPABASE_SERVICE_ROLE_KEY:'service'},fetchImpl:async (url,opts) => {calls.push([url,opts]);return {ok:true,status:200,headers:{get:() => null},text:async () => JSON.stringify({status:'published'})};}});
+  await db.moderate('note','community-'+eventId,true,userId);
+  assert.ok(calls[0][0].endsWith('/rpc/community_moderate'));
   assert.equal(calls[0][1].headers.Authorization,'Bearer service');
-  assert.deepEqual(JSON.parse(calls[0][1].body),{p_target_id:noteId,p_user_id:userId,p_liked:true});
+  assert.deepEqual(JSON.parse(calls[0][1].body),{p_kind:'note',p_id:'community-'+eventId,p_approve:true,p_admin_id:userId});
   assert.equal(calls[0][1].redirect,'error');
 });
 
@@ -235,8 +220,6 @@ test('every verified account is a member who can submit pending notes without an
   assert.deepEqual((await call(fn,'feed')).body.notes,[]);
   assert.equal((await call(fn,'session',{auth:true})).body.user.isMember,true);
   assert.equal((await call(fn,'moderate',{method:'POST',auth:true,body:{kind:'note',id:submitted.body.id,approve:true}})).statusCode,403);
-  assert.equal((await call(fn,'like',{method:'POST',auth:true,body:{id:noteId,liked:true}})).statusCode,200);
-  assert.equal((await call(fn,'comment',{method:'POST',auth:true,body:{id:noteId,text:'A reader comment'}})).statusCode,201);
 });
 
 test('member signup does not grant editor access and the old application endpoints are retired', async () => {
@@ -255,8 +238,9 @@ test('member signup does not grant editor access and the old application endpoin
   assert.equal((await call(fn,'request-membership',{method:'POST',auth:true,body:{}})).statusCode,404);
   assert.equal((await call(fn,'moderate',{method:'POST',auth:true,body:{kind:'note',id:'community-'+eventId,approve:true}})).statusCode,403);
   assert.equal((await call(fn,'moderate',{method:'POST',headers:owner,body:{kind:'membership',id:userId,approve:true}})).statusCode,400);
+  assert.equal((await call(fn,'moderate',{method:'POST',headers:owner,body:{kind:'comment',id:eventId,approve:true}})).statusCode,400);
   assert.equal(moderated,false);
-  assert.deepEqual((await call(fn,'review',{headers:owner})).body,{notes:[],comments:[]});
+  assert.deepEqual((await call(fn,'review',{headers:owner})).body,{notes:[]});
   const editor=(await call(fn,'session',{headers:owner})).body.user;
   assert.equal(editor.isAdmin,true);assert.equal(editor.isMember,true);
 });

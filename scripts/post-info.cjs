@@ -3,14 +3,16 @@ const {articleAuthors} = require('./article-authors.cjs');
 const members = require('../content/members.json');
 const {siteUrl} = require('../content/site.json');
 
-// These IDs identify the portraits in the public contributor directory only.
-const portraits = new Map([
+// These IDs identify credited contributors in the public contributor directory only.
+const contributors = new Map([
   ['Xingtong Zou', 'jerry-zou'], ['Xuanyi Zhu', 'billie-zhu'], ['Steven Ho', 'steven-h'],
   ['Jason Jin', 'jason'], ['Michael Yiu', 'mikkl-yiu']
 ].map(([name, id]) => [name, members.find(member => member.id === id && member.name === name)]));
 
+const contributorFor = name => contributors.get(name);
+
 function face(name) {
-  const member = portraits.get(name);
+  const member = contributorFor(name);
   if (member?.avatar) return `<img alt="" width="34" height="34" src="${e(member.avatar)}">`;
   return `<span class="md-initial" style="background-color:${e(member?.avatarColor || '#596863')}">${e(name[0])}</span>`;
 }
@@ -29,4 +31,4 @@ function postInfo(article, dateline, readerTitle) {
     ${readerTitle ? `<a class="md-share" href="mailto:?subject=${subject}&amp;body=${encodeURIComponent(url)}" aria-label="Share article by email">Email</a>` : ''}
   </div>`;
 }
-module.exports = {postInfo};
+module.exports = {postInfo, contributorFor};

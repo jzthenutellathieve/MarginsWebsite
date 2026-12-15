@@ -12,6 +12,7 @@ const fill = (template, values) => template.replace(/\{\{(\w+)\}\}/g, (_, key) =
   return values[key];
 });
 const shortTitle = article => article.displayTitle || article.title;
+const listingSummary = article => article.listingSummary || article.subtitle;
 const slug = value => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const photoBlocks = article => article.content.filter(block => block.type === 'image');
 const cardPhoto = article => article.thumbnail ? {src:article.thumbnail, alt:article.thumbnailAlt || photoBlocks(article).find(p => p.src === article.thumbnail)?.alt || shortTitle(article), fit:article.thumbnailFit} : photoBlocks(article)[0];
@@ -43,7 +44,7 @@ function articleEntry(article, assets, {front = false, first}) {
     <div class="md-entry-text">
       <h2><a class="md-title-link" href="${articlePath(article)}">${e(title)}</a></h2>
       ${article.deck ? `<p class="md-entry-deck">${e(article.deck)}</p>` : ''}
-      ${front || !article.deck ? `<p class="md-entry-summary">${e(article.subtitle)}</p>` : ''}
+      ${front || !article.deck ? `<p class="md-entry-summary">${e(listingSummary(article))}</p>` : ''}
       ${note ? `<p class="md-story-note">${e(note)}</p>` : ''}
       <div class="md-entry-footer">
         ${postInfo(article, front ? date : '')}
@@ -59,7 +60,7 @@ function listRow(article, assets) {
     <div class="md-list-copy">
     <h2><a class="md-title-link" href="${articlePath(article)}">${e(shortTitle(article))}</a></h2>
     ${article.deck ? `<p class="md-list-deck">${e(article.deck)}</p>` : ''}
-    <p class="md-list-summary">${e(article.subtitle)}</p>
+    <p class="md-list-summary">${e(listingSummary(article))}</p>
     ${article.cardNote ? `<p class="md-story-note">${e(article.cardNote)}</p>` : ''}
     <p class="md-meta">${e(byline(article))} · ${datelineHtml(article)} · ${e(article.readTime)} read${summary(article)}</p></div>
     <a class="md-list-arrow" href="${articlePath(article)}" aria-label="Read ${e(shortTitle(article))}">↗</a></article>`;
@@ -92,7 +93,7 @@ function collectionPages(articles, templates, assets) {
         const heading = y !== currentYear ? `<h2 class="md-archive-year">${y}</h2>` : '';
         currentYear = y;
         const dateLabel = retrospectiveMonth(article) ? displayDate(article) : article.date.replace(', ' + y, '');
-        return `${heading}<article class="md-archive-row"><time datetime="${displayIsoDate(article)}">${e(dateLabel)}</time><div><h3><a class="md-title-link" href="${articlePath(article)}">${e(shortTitle(article))}</a></h3><p>${e(article.deck || article.subtitle)}</p></div></article>`;
+        return `${heading}<article class="md-archive-row"><time datetime="${displayIsoDate(article)}">${e(dateLabel)}</time><div><h3><a class="md-title-link" href="${articlePath(article)}">${e(shortTitle(article))}</a></h3><p>${e(article.deck || listingSummary(article))}</p></div></article>`;
       }).join('');
       results.push({pathname: pagePath(base, page), title: `${year ? year + ' — ' : ''}Article archive${page > 1 ? ' — Page ' + page : ''} | The Margins`, active:'archive', body:fill(templates.archive, {years:navigation, articles:rows, pagination:pagination(base,page,total,'Archive pages')})});
     }
@@ -101,7 +102,7 @@ function collectionPages(articles, templates, assets) {
 }
 function searchIndex(articles, assets) {
   const pageSize = Math.max(1, articles.length);
-  return {pageSize, articles:sortArticles(articles).map(a => ({id:a.id, url:articlePath(a), title:shortTitle(a), fullTitle:a.title, deck:a.deck || '', summary:a.subtitle, cardNote:a.cardNote || '', tag:a.tag, format:retrospectiveMonth(a) ? a.tag : a.format || a.tag, region:a.region || a.tag, author:byline(a), date:displayDate(a), isoDate:displayIsoDate(a), readTime:a.readTime, photo:cardPhoto(a) ? {src:assets[cardPhoto(a).src].src, alt:cardPhoto(a).alt, fit:cardPhoto(a).fit} : null}))};
+  return {pageSize, articles:sortArticles(articles).map(a => ({id:a.id, url:articlePath(a), title:shortTitle(a), fullTitle:a.title, deck:a.deck || '', summary:listingSummary(a), cardNote:a.cardNote || '', tag:a.tag, format:retrospectiveMonth(a) ? a.tag : a.format || a.tag, region:a.region || a.tag, author:byline(a), date:displayDate(a), isoDate:displayIsoDate(a), readTime:a.readTime, photo:cardPhoto(a) ? {src:assets[cardPhoto(a).src].src, alt:cardPhoto(a).alt, fit:cardPhoto(a).fit} : null}))};
 }
 function readNext(article, articles, assets) {
   const others = sortArticles(articles).filter(a => a.id !== article.id).slice(0,2);
