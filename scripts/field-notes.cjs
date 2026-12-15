@@ -1,7 +1,4 @@
-const { escapeText: esc, articlePath } = require('./site-utils.cjs');
-const { articleAuthors } = require('./article-authors.cjs');
-const { sortArticles } = require('./article-dates.cjs');
-const { contributorFor } = require('./post-info.cjs');
+const { escapeText: esc } = require('./site-utils.cjs');
 
 const contributeUrl = 'mailto:xingtong.themargins@gmail.com?subject=' + encodeURIComponent('A field note for The Margins') + '&body=' + encodeURIComponent('Name to credit:\nPlace:\nMonth / year:\n\nWhat I noticed:\n\nPhoto credit / permission:\n\nPlease attach your photos before sending.');
 const joinUrl = 'mailto:xingtong.themargins@gmail.com?subject=' + encodeURIComponent('Joining The Margins') + '&body=' + encodeURIComponent('Name:\n\nA little about me:\n\nWhat I would like to share:\n');
@@ -61,29 +58,14 @@ function noteTime(note) {
   return `${note.dateLabel ? esc(note.dateLabel) + ' ' : ''}<time datetime="${esc(note.date)}">${esc(noteDate(note.date))}</time>`;
 }
 
-function renderMembers(members, notes, articles) {
-  // Match only curated credits. A reader's display name is never a byline.
-  const samples = new Map();
-  for (const note of notes) {
-    for (const author of noteAuthors(note, members)) {
-      if (!samples.has(author.id)) samples.set(author.id, {href:'/field-notes/#' + note.id, title:note.title});
-    }
-  }
-  for (const article of sortArticles(articles)) {
-    for (const author of articleAuthors(article)) {
-      const member = contributorFor(author.name);
-      if (member && !samples.has(member.id)) samples.set(member.id, {href:articlePath(article), title:article.displayTitle || article.title});
-    }
-  }
-  return members.map(member => {
-    const work = samples.get(member.id);
-    return `<article class="md-member" id="member-${esc(member.id)}">
+function renderMembers(members) {
+  return members.map(member => `<article class="md-member" id="member-${esc(member.id)}">
     ${member.avatar ? `<img class="md-member-avatar" src="${esc(member.avatar)}" alt="${esc(member.name)}" width="64" height="64" loading="lazy">` : `<span class="md-member-avatar md-member-initial" style="background-color:${esc(member.avatarColor || '#35584f')}" aria-hidden="true">${esc(member.initial || member.name[0].toUpperCase())}</span>`}
-    <div class="md-member-info"><h3>${esc(member.name)}</h3><p class="md-member-username">@${esc(member.username || member.id)}</p>
-    <p class="md-member-role">${esc(member.role)}</p>
-    ${work ? `<a class="md-member-work" href="${esc(work.href)}">${esc(work.title)}</a>` : ''}</div>
-  </article>`;
-  }).join('\n');
+    <div class="md-member-info">
+      <h3>${esc(member.name)}</h3>
+      <p class="md-member-role">${esc(member.role)}</p>
+    </div>
+  </article>`).join('\n');
 }
 
 function renderNotePreview(notes, members) {

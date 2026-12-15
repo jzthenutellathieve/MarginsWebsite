@@ -59,7 +59,7 @@ for (const article of articles) {
 function hydrateCommunity(html) {
   return html.replace('{{fieldNotes}}', () => renderNotes(fieldNotes, members))
     .replaceAll('{{accountLabels}}', accountLabels)
-    .replace('{{members}}', () => renderMembers(members, fieldNotes, articles))
+    .replace('{{members}}', () => renderMembers(members))
     .replace('{{tuasPhotos}}', () => renderTuasPhotos(fieldNotes, members))
     .replace('{{fieldNotePreview}}', () => renderNotePreview(fieldNotes, members))
     .replaceAll('{{contributeUrl}}', escapeText(contributeUrl))

@@ -175,26 +175,33 @@ test('Notes keep their composer and complete signed photos without social contro
   window.close();
 });
 
+test('Writers cards show only the avatar, name and role of each member', () => {
+  const {JSDOM} = require('jsdom');
+  const {window} = new JSDOM(output('/about/'));
+  const members = JSON.parse(read('content/members.json'));
+  const cards = window.document.querySelectorAll('#members .md-member');
+  assert.equal(cards.length, members.length);
+  for (const [index, member] of members.entries()) {
+    const card = cards[index];
+    assert.equal(card.id, 'member-' + member.id);
+    assert.ok(card.querySelector('.md-member-avatar'));
+    assert.equal(card.querySelector('h3').textContent, member.name);
+    assert.equal(card.querySelector('.md-member-role').textContent, member.role);
+    assert.equal(card.querySelector('a, .md-member-work, .md-member-username'), null);
+    assert.equal(card.querySelector('.md-member-info').textContent.trim().replace(/\s+/g, ' '), member.name + ' ' + member.role);
+  }
+  window.close();
+});
+
 test('credited photos on Journal, About and story pages link to matching notes and authors', () => {
   const {JSDOM} = require('jsdom');
-  const {articleAuthors} = require('../scripts/article-authors.cjs');
   const page = url => new JSDOM(output(url), {url:'https://themarginsjournals.com' + url}).window;
   const notes = page('/field-notes/');
   const about = page('/about/');
-  for (const item of about.document.querySelectorAll('.md-member')) {
-    const sample = item.querySelector('.md-member-work');
-    if (!sample) continue;
-    const url = sample.getAttribute('href');
-    if (url.startsWith('/field-notes/#')) {
-      const target = notes.document.getElementById(sample.hash.slice(1));
-      assert.ok(target.querySelector('a[href="/about/#'+item.id+'"]'),item.id);
-    } else {
-      const article = articles.find(a => articlePath(a) === url);
-      assert.ok(articleAuthors(article).some(a => a.name === item.querySelector('h3').textContent));
-    }
+  for (const author of notes.document.querySelectorAll('.md-note-meta a[href^="/about/#member-"]')) {
+    const card = about.document.getElementById(author.hash.slice(1));
+    assert.equal(card.querySelector('h3').textContent, author.textContent);
   }
-  assert.ok(about.document.querySelector('#member-barry a[href="/field-notes/#2026-07-25-tuas"]'));
-  assert.ok(about.document.querySelector('#member-billie-zhu a[href="/articles/midterms-refugee-policy/"]'));
   assert.equal(about.document.querySelectorAll('.md-tuas img').length,2);
   for (const url of ['/', ...articles.map(articlePath)]) {
     const window = page(url);
