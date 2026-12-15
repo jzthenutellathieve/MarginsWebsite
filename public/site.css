@@ -192,6 +192,16 @@ figcaption { font:11px/1.55 Arial,sans-serif; color:var(--md-muted); padding-top
 .mj-sources h2 { font:16px/1.5 Arial,sans-serif; margin:0 0 15px; }
 .mj-sources ol { padding-left:20px; }
 .mj-sources li { margin-bottom:10px; }
+.mj-sources[data-bibliography] { font:1rem/1.5 var(--md-serif); }
+[data-bibliography] h2 { font:600 1.32rem/1.25 var(--md-headline); }
+[data-bibliography] ol { padding-left:1.65em; }
+[data-bibliography] li { padding-left:.15em; margin-bottom:1em; }
+[data-bibliography] a {
+  display:block; width:fit-content; max-width:100%; margin-top:.2em;
+  font:.875rem/1.5 var(--md-sans); color:var(--md-blue);
+  overflow-wrap:anywhere; text-underline-offset:2px; text-decoration-color:#a0b2ac;
+}
+[data-bibliography] a:hover { text-decoration-color:currentColor; }
 .md-read-next { margin-top:54px; }
 .md-read-next .md-section-rule { padding-bottom:0; }
 .md-read-next .md-list-summary { display:none; }

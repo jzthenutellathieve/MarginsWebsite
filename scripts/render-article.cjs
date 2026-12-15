@@ -1,5 +1,6 @@
 const { escapeText } = require('./site-utils.cjs');
 const { shortTitle, datelineHtml } = require('./editorial.cjs');
+const { renderBibliography } = require('./bibliography.cjs');
 const {postInfo} = require('./post-info.cjs');
 function renderArticle(article, snippets, assets) {
   const id = article.id;
@@ -8,20 +9,9 @@ function renderArticle(article, snippets, assets) {
   const diagram = isDevice ? snippets['device-figure'] : '';
   const embeddedVideo = isDevice ? snippets['device-video'] : '';
   const projectLinks = isDevice ? '<div class="md-project-links"><a class="md-nav-link" href="/projects/water/">Read the full water project →</a><a href="/projects/water/#laboratory-video">Watch the laboratory video ↓</a></div>' : '';
-    const sourceRefs = block => {
-      if (!block.sources || !block.sources.length) return '';
-      return ' <span class="md-source-refs">'+block.sources.map(num => {
-        const citation = article.citations.find(item => item.num === num);
-        if (!citation) throw new Error('Missing source '+num+' in '+id);
-        const external = /^https:\/\//.test(citation.url || '');
-        if (citation.url && !external) throw new Error('Invalid source URL '+num+' in '+id);
-        const href = external ? citation.url : '#source-'+num;
-        return '<a href="'+escapeText(href)+'"'+(external ? ' target="_blank" rel="noopener noreferrer"' : '')+' aria-label="Source '+num+'">['+num+']</a>';
-      }).join(' ')+'</span>';
-    };
+  const { sourceRefs, bibliography } = renderBibliography(article);
     const projectNote = article.projectNote ? '<p class="md-update-date">'+escapeText(article.projectNote)+'</p>' : '';
     const reportingNote = article.reportingNote ? '<p class="mj-reader-context">'+escapeText(article.reportingNote)+'</p>' : '';
-    const sourceNote = article.sourceNote ? '<p>'+escapeText(article.sourceNote)+'</p>' : '';
     const blocks = article.content.map((block, index) => {
       if (block.type === 'paragraph') return '<p>'+escapeText(block.text)+sourceRefs(block)+'</p>';
       if (block.type === 'heading') return (isDevice && block.text === 'One lamp, two electrical demands' ? embeddedVideo : '')+'<h2 id="section-'+index+'">'+escapeText(block.text)+'</h2>';
@@ -41,12 +31,8 @@ function renderArticle(article, snippets, assets) {
       }
       throw new Error('Unmigrated article block: '+block.type);
     }).join('');
-    const sources = article.citations.map(citation => {
-      const label = escapeText(citation.text);
-      return '<li id="source-'+citation.num+'" value="'+citation.num+'">'+(/^https:\/\//.test(citation.url || '') ? '<a href="'+escapeText(citation.url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>' : label)+'</li>';
-    }).join('');
     const meta = postInfo(article, dateline, shortTitle(article));
     const recognition = article.award ? '<p class="md-update-date">'+escapeText(article.award)+'</p>' : '';
-    return '<header class="mj-reader-head">'+meta+'<h1>'+escapeText(shortTitle(article))+'</h1>'+(article.deck ? '<p class="mj-reader-subhead">'+escapeText(article.deck)+'</p>' : '')+'<p class="mj-reader-deck">'+escapeText(article.subtitle)+'</p>'+reportingNote+recognition+projectNote+projectLinks+'</header><div class="mj-reader-body">'+diagram+blocks+'<section class="mj-sources" id="article-sources"><h2>Sources</h2>'+sourceNote+'<ol>'+sources+'</ol></section></div>';
+    return '<header class="mj-reader-head">'+meta+'<h1>'+escapeText(shortTitle(article))+'</h1>'+(article.deck ? '<p class="mj-reader-subhead">'+escapeText(article.deck)+'</p>' : '')+'<p class="mj-reader-deck">'+escapeText(article.subtitle)+'</p>'+reportingNote+recognition+projectNote+projectLinks+'</header><div class="mj-reader-body">'+diagram+blocks+bibliography+'</div>';
 }
 module.exports = { renderArticle };
