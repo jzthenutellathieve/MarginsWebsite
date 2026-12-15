@@ -1,13 +1,30 @@
 // Counter keys live in Redis, not in a deployment or a generated HTML file.
-// Only the short-lived request IDs expire. Never expire the article totals.
+// Only the short-lived visit receipts expire. Never expire the article totals.
 const keyFor = id => `margins:article-views:{${id}}`;
 
-const INCREMENT = `
-if redis.call('SET', KEYS[2], '1', 'NX', 'EX', 86400) then
-  redis.call('HSETNX', KEYS[1], 'startedAt', ARGV[1])
-  redis.call('HINCRBY', KEYS[1], 'recorded', 1)
+const VISIT_SECONDS = 30 * 60;
+const READ_MS = 5000;
+const readCommand = id => ['HMGET', keyFor(id), 'recorded', 'historical', 'startedAt', 'historicalThrough'];
+
+// Both keys use the article's Redis hash slot. Check elapsed server time and
+// consume the receipt in one operation, including for concurrent tabs/retries.
+const VISIT = `
+local state = redis.call('GET', KEYS[2])
+local seconds = tonumber(ARGV[3])
+if ARGV[1] == 'start' and not state then
+  redis.call('SET', KEYS[2], 'pending', 'EX', seconds)
+  state = 'pending'
+elseif ARGV[1] == 'count' and state == 'pending' then
+  local ttl = redis.call('PTTL', KEYS[2])
+  if ttl >= 0 and ttl <= seconds * 1000 - tonumber(ARGV[4]) then
+    redis.call('HSETNX', KEYS[1], 'startedAt', ARGV[2])
+    redis.call('HINCRBY', KEYS[1], 'recorded', 1)
+    redis.call('SET', KEYS[2], 'counted', 'EX', seconds)
+    state = 'accepted'
+  end
 end
-return redis.call('HMGET', KEYS[1], 'recorded', 'historical', 'startedAt', 'historicalThrough')
+local counts = redis.call('HMGET', KEYS[1], 'recorded', 'historical', 'startedAt', 'historicalThrough')
+return {counts, state or 'expired'}
 `;
 
 const IMPORT = `
@@ -47,9 +64,9 @@ function snapshot(values) {
 
 function createStore({env = process.env, fetchImpl = fetch} = {}) {
   const config = configFrom(env);
-  async function command(parts) {
+  async function command(parts, path = '') {
     if (!config.ready) throw new Error('View storage is not configured');
-    const response = await fetchImpl(config.url, {
+    const response = await fetchImpl(config.url + path, {
       method:'POST', redirect:'error',
       headers:{Authorization:`Bearer ${config.token}`, 'Content-Type':'application/json'},
       body:JSON.stringify(parts), signal:AbortSignal.timeout(5000)
@@ -57,16 +74,24 @@ function createStore({env = process.env, fetchImpl = fetch} = {}) {
     if (!response.ok) throw new Error('View storage is unavailable');
     const data = await response.json();
     if (data.error) throw new Error('View storage rejected the operation');
-    return snapshot(data.result);
+    return path ? data : data.result;
   }
   return {
     ready:config.ready,
-    read:id => command(['HMGET', keyFor(id), 'recorded', 'historical', 'startedAt', 'historicalThrough']),
-    increment:(id, eventId, timestamp) => command(['EVAL', INCREMENT, 2,
-      keyFor(id), `${keyFor(id)}:event:${eventId}`, timestamp]),
+    read:id => command(readCommand(id)).then(snapshot),
+    async totals(ids) {
+      const rows = await command(ids.map(readCommand), '/pipeline');
+      if (!Array.isArray(rows) || rows.length !== ids.length) throw new Error('Invalid totals');
+      return Object.fromEntries(ids.map((id, i) => [id, snapshot(rows[i].result).views]));
+    },
+    async visit(id, token, action, timestamp) {
+      const [values, state] = await command(['EVAL', VISIT, 2, keyFor(id),
+        `${keyFor(id)}:visit:${token}`, action, timestamp, VISIT_SECONDS, READ_MS]);
+      return {...snapshot(values), state};
+    },
     importHistory:(id, count, through, source) => command(['EVAL', IMPORT, 1,
-      keyFor(id), count, through, source])
+      keyFor(id), count, through, source]).then(snapshot)
   };
 }
 
-module.exports = {createStore, configFrom, keyFor, INCREMENT, IMPORT, snapshot};
+module.exports = {createStore, configFrom, keyFor, VISIT, VISIT_SECONDS, READ_MS, IMPORT, snapshot};

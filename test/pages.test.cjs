@@ -55,6 +55,7 @@ test('legacy bookmarks reach the matching page, ordinary anchors stay on the pag
   const code = read('public/legacy-routes.js');
   for (const [hash, expected] of [
     ['#/reporting/sand-cartels-southeast-asia', '/articles/sand-cartels-southeast-asia/?ref=test'],
+    ['#housing', '/projects/?ref=test'], ['#/housing/', '/projects/?ref=test'],
     ['#water', '/projects/water/?ref=test'], ['#/', '/?ref=test'],
     ['#laboratory-video', null], ['#/https://example.com', null], ['#unknown', null]
   ]) {
@@ -76,4 +77,82 @@ test('unknown URLs are not rewritten to the home page', () => {
     assert.ok(feed.includes(`https://themarginsjournals.com${articlePath(article)}`));
     assert.ok(feed.includes(`urn:the-margins:article:${article.id}`));
   }
+});
+
+test('Journal has one lead and six stories, Articles lists the same sequence in one column', () => {
+  const {JSDOM} = require('jsdom');
+  const {sortArticles} = require('../scripts/article-dates.cjs');
+  const ordered = sortArticles(articles);
+  for (const [url,layout,expected] of [['/','magazine',ordered.slice(0,7)],['/articles/','index',ordered]]) {
+    const {window} = new JSDOM(output(url), {url:'https://example.com'+url, runScripts:'outside-only'});
+    const doc = window.document;
+    window.localStorage.setItem('margins:article-layout', layout === 'index' ? 'magazine' : 'index');
+    window.eval(read('public/site.js'));
+    if (url === '/articles/') window.eval(read('public/journal.js'));
+    const list = doc.querySelector('.md-article-list');
+    assert.equal(list.dataset.layout, layout);
+    assert.equal(list.querySelectorAll('.md-first').length, url === '/' ? 1 : 0);
+    assert.deepEqual([...list.querySelectorAll('h2 a')].map(a => a.getAttribute('href')), expected.map(articlePath));
+    assert.equal(doc.querySelectorAll('.md-article-list').length, 1);
+    assert.equal(doc.querySelectorAll('.md-place,.md-layout,.md-browse,[data-section],[data-save],.md-filter-buttons').length, 0);
+    assert.equal(doc.querySelectorAll('.md-entry-date time + time').length, 2);
+    assert.deepEqual([...list.querySelectorAll('[data-article-view-summary]')].map(el => el.dataset.articleViewSummary), expected.map(a => a.id));
+    assert.ok(doc.querySelector('script[src^="/view-summaries.js"]'));
+    assert.equal(doc.querySelector('script[src^="/article-views.js"]'), null);
+    assert.ok(doc.querySelector('.mj-nav a[aria-current][href="'+url+'"]'));
+    window.close();
+  }
+});
+
+test('a writer link opens only their articles in publication order, unknown authors leave the list intact', () => {
+  const {JSDOM} = require('jsdom');
+  for (const author of ['Xuanyi Zhu','Xingtong Zou','unknown writer']) {
+    const {window} = new JSDOM(output('/articles/'), {url:'https://example.com/articles/?author='+encodeURIComponent(author),runScripts:'outside-only'});
+    const doc = window.document;
+    const entries = [...doc.querySelectorAll('.md-entry')];
+    const matches = entries.filter(entry => entry.querySelector('[data-writer="'+author+'"]'));
+    window.eval(read('public/journal.js'));
+    assert.deepEqual([...doc.querySelectorAll('.md-entry:not([hidden])')], matches.length ? matches : entries);
+    assert.equal(doc.querySelector('[data-back-to-directory]').hidden, !matches.length);
+    assert.equal(doc.querySelector('h1').textContent, matches.length ? 'Articles by '+author : 'Articles');
+    window.close();
+  }
+});
+
+test('only articles have a reader counter and use the timed visit script', () => {
+  for (const article of articles) {
+    const page = output(articlePath(article));
+    assert.equal((page.match(/data-article-views=/g) || []).length, 1);
+    assert.ok(page.includes('data-article-views="'+article.id+'"'));
+    assert.match(page, /src="\/article-views\.js\?/);
+  }
+  assert.doesNotMatch(output('/field-notes/'), /data-article-view|article-views\.js|view-summaries\.js|community-views/);
+});
+
+test('Journal features only the water project and keeps the fire coverage distinct from housing navigation', () => {
+  const journal = output('/');
+  assert.doesNotMatch(journal, /href="\/projects\/housing\/"|Explore the housing project|md-housing-feature/i);
+  assert.match(journal, /href="\/projects\/water\/"/);
+  assert.match(journal, /href="\/projects\/"/);
+  assert.match(output('/articles/after-wang-fuk-court/'), /Finding a place to live after the Wang Fuk Court fire/);
+});
+
+test('retired housing project leaves no public page, project description or inbound links', () => {
+  const retired = /href="\/projects\/housing\/?["#?]|data-mj-view="housing"|Read the housing (navigation )?notes|rental-search records|projects on housing|explore the housing project/i;
+  assert.ok(!fs.existsSync(path.join(root,'dist/projects/housing/index.html')));
+  assert.ok(!paths.includes('/projects/housing/'));
+  for (const url of paths) assert.doesNotMatch(output(url), retired, url);
+  for (const url of ['/about/', '/projects/', '/projects/water/']) {
+    const text = output(url).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<[^>]*>/g,' ');
+    assert.doesNotMatch(text, /housing|rental.search|finding a place to live/i);
+    assert.match(text, /water/i);
+  }
+  const config = JSON.parse(read('vercel.json'));
+  for (const source of ['/housing','/projects/housing']) {
+    const redirect = config.redirects.find(route => route.source === source);
+    assert.equal(redirect.destination, '/projects/');
+    assert.equal(redirect.permanent, true);
+  }
+  assert.ok(paths.includes('/articles/after-cws-orange-county/'));
+  assert.match(output('/projects/'), /href="\/projects\/water\/"/);
 });

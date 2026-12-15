@@ -50,7 +50,12 @@
     },
     {
       "source": "/housing",
-      "destination": "/projects/housing/",
+      "destination": "/projects/",
+      "permanent": true
+    },
+    {
+      "source": "/projects/housing",
+      "destination": "/projects/",
       "permanent": true
     },
     {

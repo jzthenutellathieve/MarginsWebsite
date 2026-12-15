@@ -1,5 +1,7 @@
-<section data-mj-page="reporting" class="md-collection" aria-labelledby="collection-title" data-mj-collection>
-  <div class="md-collection-heading"><h1 id="collection-title">{{heading}}</h1></div>
-  <div class="md-article-list" data-mj-results>{{articles}}</div>
-  <div data-mj-pagination>{{pagination}}</div>
+<section data-mj-page="reporting" class="md-collection md-directory" data-mj-collection aria-labelledby="collection-title">
+  <header class="md-directory-title">
+    <h1 id="collection-title">{{heading}}</h1>
+    <a href="/articles/" data-back-to-directory hidden>Back to Articles</a>
+  </header>
+  <div class="md-article-list" id="article-list" data-layout="index">{{articles}}</div>
 </section>

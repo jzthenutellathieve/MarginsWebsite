@@ -209,8 +209,6 @@
     noteState.like.textContent = countLabel(data.likes, 'like') || 'Like';
     noteState.like.setAttribute('aria-pressed', String(Boolean(data.liked)));
     noteState.like.setAttribute('aria-label', (data.liked ? 'Unlike this field note' : 'Like this field note') + (Number.isSafeInteger(data.likes) ? ' · ' + countLabel(data.likes, 'like') : ''));
-    noteState.views.textContent = countLabel(data.views, 'view');
-    noteState.views.hidden = !noteState.views.textContent;
     const comments = Array.isArray(data.comments) ? data.comments : [];
     noteState.commentsButton.textContent = countLabel(comments.length, 'comment');
   }
@@ -264,13 +262,12 @@
     noteState.like = button('Like');
     noteState.commentsButton = button('Comments');
     noteState.commentsButton.setAttribute('aria-expanded', 'false');
-    noteState.views = element('span', '', 'community-views');
     noteState.feedback = status();
     noteState.commentsPanel = element('div', null, 'community-comment-panel');
     noteState.commentsPanel.id = 'community-comments-' + (++fieldSequence);
     noteState.commentsPanel.hidden = true;
     noteState.commentsButton.setAttribute('aria-controls', noteState.commentsPanel.id);
-    bar.append(noteState.like, noteState.commentsButton, noteState.views);
+    bar.append(noteState.like, noteState.commentsButton);
     box.replaceChildren(bar, noteState.feedback, noteState.commentsPanel);
     box.classList.add('community-interactions');
     box.hidden = false;
@@ -306,54 +303,20 @@
     });
   }
 
-  function eventID(id) {
-    const key = 'margins:note-view:' + id;
-    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    try {
-      const existing = window.sessionStorage.getItem(key);
-      if (uuidPattern.test(existing || '')) return existing;
-    } catch { /* A private browsing setting may disable storage. */ }
-    if (!window.crypto?.randomUUID) return '';
-    const value = window.crypto.randomUUID();
-    try { window.sessionStorage.setItem(key, value); } catch { /* The ID still covers retries on this page. */ }
-    return value;
-  }
-
   function isVisible() {
     return document.visibilityState === 'visible' && !document.prerendering;
   }
 
-  async function recordView(noteState, retry = false) {
-    if (!isVisible() || !visibleNotes.has(noteState.article) || noteState.viewDone || noteState.viewBusy) return;
-    noteState.eventId = noteState.eventId || eventID(noteState.id);
-    if (!noteState.eventId) return;
-    noteState.viewBusy = true;
-    try {
-      const result = await api('view', {id:noteState.id, eventId:noteState.eventId});
-      noteState.viewDone = true;
-      if (Number.isSafeInteger(result.views) && result.views >= 0) {
-        noteState.data.views = result.views;
-        updateCounts(noteState);
-      }
-    } catch {
-      if (!retry) window.setTimeout(() => recordView(noteState, true), 1200);
-    } finally { noteState.viewBusy = false; }
-  }
-
   async function loadNote(noteState) {
-    if (!state.ready || noteState.loading) return;
-    if (!noteState.data) {
-      noteState.loading = true;
-      try {
-        noteState.data = await api('note', undefined, {id:noteState.id});
-        renderInteractions(noteState);
-      } catch {
-        noteState.box.hidden = true;
-        // A failed community request must never remove the published note.
-        return;
-      } finally { noteState.loading = false; }
-    }
-    recordView(noteState);
+    if (!state.ready || noteState.loading || noteState.data) return;
+    noteState.loading = true;
+    try {
+      noteState.data = await api('note', undefined, {id:noteState.id});
+      renderInteractions(noteState);
+    } catch {
+      // A failed community request must never remove the published note.
+      noteState.box.hidden = true;
+    } finally { noteState.loading = false; }
   }
 
   function attachNotes() {
@@ -365,7 +328,7 @@
       const noteState = {id, article, box};
       state.notes.set(id, noteState);
       if (observer) observer.observe(article);
-      else loadNote(noteState); // Counts stay readable in browsers without visibility observation; no view is recorded.
+      else loadNote(noteState);
     });
   }
 

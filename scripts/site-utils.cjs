@@ -7,7 +7,6 @@ const pages = {
   account: { path: '/account/', title: 'My profile | The Margins', parent: 'field-notes' },
   solutions: { path: '/projects/', title: 'Projects | The Margins' },
   water: { path: '/projects/water/', title: 'Water treatment without grid electricity | The Margins', parent: 'solutions' },
-  housing: { path: '/projects/housing/', title: 'Housing Navigation | The Margins', parent: 'solutions' },
   archive: { path: '/archive/', title: 'Article archive | The Margins' },
   about: { path: '/about/', title: 'About The Margins' }
 };

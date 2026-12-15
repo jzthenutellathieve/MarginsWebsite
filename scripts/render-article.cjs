@@ -1,14 +1,13 @@
 const { escapeText } = require('./site-utils.cjs');
 const { shortTitle, datelineHtml } = require('./editorial.cjs');
-const { byline: articleByline } = require('./article-authors.cjs');
+const {postInfo} = require('./post-info.cjs');
 function renderArticle(article, snippets, assets) {
   const id = article.id;
   const isDevice = id === 'tehg-uv-water-access';
-  const byline = articleByline(article);
   const dateline = datelineHtml(article);
   const diagram = isDevice ? snippets['device-figure'] : '';
   const embeddedVideo = isDevice ? snippets['device-video'] : '';
-  const projectLinks = isDevice ? '<div class="md-project-links"><a class="md-nav-link" href="/projects/water/">Read the full water project →</a><a href="/projects/water/#laboratory-video">Watch the laboratory video ↓</a></div>' : id === 'after-cws-orange-county' ? '<div class="md-project-links"><a class="md-nav-link" href="/projects/housing/">Read the housing navigation notes →</a></div>' : '';
+  const projectLinks = isDevice ? '<div class="md-project-links"><a class="md-nav-link" href="/projects/water/">Read the full water project →</a><a href="/projects/water/#laboratory-video">Watch the laboratory video ↓</a></div>' : '';
     const sourceRefs = block => {
       if (!block.sources || !block.sources.length) return '';
       return ' <span class="md-source-refs">'+block.sources.map(num => {
@@ -46,6 +45,8 @@ function renderArticle(article, snippets, assets) {
       const label = escapeText(citation.text);
       return '<li id="source-'+citation.num+'" value="'+citation.num+'">'+(/^https:\/\//.test(citation.url || '') ? '<a href="'+escapeText(citation.url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>' : label)+'</li>';
     }).join('');
-    return '<header class="mj-reader-head"><h1>'+escapeText(shortTitle(article))+'</h1>'+(article.deck ? '<p class="mj-reader-subhead">'+escapeText(article.deck)+'</p>' : '')+'<p class="mj-reader-deck">'+escapeText(article.subtitle)+'</p>'+reportingNote+'<div class="mj-reader-meta">'+escapeText(byline)+' · '+dateline+' · '+escapeText(article.readTime)+' read<span data-article-views="'+escapeText(id)+'" hidden></span>'+(article.award ? '<br>'+escapeText(article.award) : '')+'</div>'+projectNote+projectLinks+'</header><div class="mj-reader-body">'+diagram+blocks+'<section class="mj-sources" id="article-sources"><h2>Sources</h2>'+sourceNote+'<ol>'+sources+'</ol></section></div>';
+    const meta = postInfo(article, dateline, shortTitle(article));
+    const recognition = article.award ? '<p class="md-update-date">'+escapeText(article.award)+'</p>' : '';
+    return '<header class="mj-reader-head">'+meta+'<h1>'+escapeText(shortTitle(article))+'</h1>'+(article.deck ? '<p class="mj-reader-subhead">'+escapeText(article.deck)+'</p>' : '')+'<p class="mj-reader-deck">'+escapeText(article.subtitle)+'</p>'+reportingNote+recognition+projectNote+projectLinks+'</header><div class="mj-reader-body">'+diagram+blocks+'<section class="mj-sources" id="article-sources"><h2>Sources</h2>'+sourceNote+'<ol>'+sources+'</ol></section></div>';
 }
 module.exports = { renderArticle };

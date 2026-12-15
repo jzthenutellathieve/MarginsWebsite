@@ -1,8 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const {createStore} = require('./view-store.cjs');
+const {randomUUID} = require('node:crypto');
+const {createStore, VISIT_SECONDS, READ_MS} = require('./view-store.cjs');
 const MAX_BODY_BYTES = 512;
-const EVENT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 function articleIds() {
   return new Set(fs.readdirSync(path.join(__dirname, '../content/articles'))
@@ -43,7 +44,16 @@ function createHandler({env = process.env, store = createStore({env}), ids = art
       return reply(res, 405, {error:'Method not allowed'});
     }
     if (req.method === 'GET') {
-      const id = new URL(req.url, 'https://themarginsjournals.com').searchParams.get('id');
+      const params = new URL(req.url, 'https://themarginsjournals.com').searchParams;
+      if (params.has('ids')) {
+        const requested = params.get('ids').split(',');
+        if (requested.length > 20) return reply(res, 400, {error:'Too many articles'});
+        if (!requested.every(id => ids.has(id))) return reply(res, 404, {error:'Unknown article'});
+        if (!enabled) return reply(res, 200, {ready:false});
+        try { return reply(res, 200, {ready:true, totals:await store.totals([...new Set(requested)])}); }
+        catch { return reply(res, 503, {error:'Views are temporarily unavailable'}); }
+      }
+      const id = params.get('id');
       if (!id) return reply(res, 200, {ready:enabled});
       if (!ids.has(id)) return reply(res, 404, {error:'Unknown article'});
       if (!enabled) return reply(res, 200, {ready:false});
@@ -57,8 +67,10 @@ function createHandler({env = process.env, store = createStore({env}), ids = art
     let body;
     try { body = await readBody(req); }
     catch { return reply(res, 400, {error:'Invalid request'}); }
-    if (!body || !ids.has(body.id) || !EVENT_ID.test(body.eventId || '')) {
-      return reply(res, 400, {error:'Invalid article or page-load ID'});
+    // Cached scripts can still show totals without incrementing on every load.
+    const legacy = body?.action === undefined && UUID.test(body?.eventId || '');
+    if (!body || !ids.has(body.id) || (!legacy && !['start', 'count'].includes(body.action))) {
+      return reply(res, 400, {error:'Invalid article or action'});
     }
     if (!enabled) return reply(res, 200, {ready:false});
     // Best-effort filtering only; this counter is not a unique-human metric.
@@ -67,7 +79,20 @@ function createHandler({env = process.env, store = createStore({env}), ids = art
       return reply(res, 200, {ready:false});
     }
     try {
-      return reply(res, 200, {ready:true, ...await store.increment(body.id, body.eventId, new Date(now()).toISOString())});
+      const {id, action} = body;
+      const name = '__Secure-margins-view-' + id;
+      const receipt = (req.headers.cookie || '').split(/;\s*/)
+        .find(part => part.startsWith(name + '='))?.slice(name.length + 1);
+      const known = UUID.test(receipt || '');
+      if (legacy || (action === 'count' && !known)) {
+        return reply(res, 200, {ready:true, ...await store.read(id)});
+      }
+      const token = known ? receipt : randomUUID();
+      const {state, ...total} = await store.visit(id, token, action, new Date(now()).toISOString());
+      if ((action === 'start' && state === 'pending') || state === 'accepted') {
+        res.setHeader('Set-Cookie', `${name}=${token}; Max-Age=${VISIT_SECONDS}; Path=/api/views; HttpOnly; Secure; SameSite=Strict`);
+      }
+      return reply(res, 200, {ready:true, ...total, waitMs:state === 'pending' ? READ_MS : 0});
     } catch { return reply(res, 503, {error:'Views are temporarily unavailable'}); }
   };
 }

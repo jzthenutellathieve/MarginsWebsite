@@ -3,18 +3,20 @@
   if (!counters.length) return;
   let started = false;
 
-  async function read(id) {
+  async function read(ids) {
     try {
-      // Homepage previews read the stored total; only opening an article adds a view.
-      const response = await fetch('/api/views?id=' + encodeURIComponent(id), {
+      // Lists and recommendations can only read stored totals.
+      const response = await fetch('/api/views?ids=' + ids.map(encodeURIComponent).join(','), {
         method:'GET', cache:'no-store', signal:AbortSignal.timeout(8000)
       });
       if (!response.ok) return;
       const data = await response.json();
-      if (!data.ready || !Number.isSafeInteger(data.views) || data.views < 0) return;
-      counters.filter(node => node.dataset.articleViewSummary === id).forEach(node => {
-        node.textContent = ` · ${data.views.toLocaleString('en-US')} ${data.views === 1 ? 'view' : 'views'}`;
-        node.title = 'Article page views; repeat visits and reloads count.';
+      if (!data.ready) return;
+      counters.forEach(node => {
+        const views = data.totals?.[node.dataset.articleViewSummary];
+        if (!Number.isSafeInteger(views) || views < 0) return;
+        node.textContent = `${views.toLocaleString('en-US')} ${views === 1 ? 'view' : 'views'}`;
+        node.title = 'New views count after 5 visible seconds, once per browser every 30 minutes.';
         node.hidden = false;
       });
     } catch {
@@ -25,7 +27,8 @@
   function start() {
     if (started || document.visibilityState !== 'visible' || document.prerendering) return;
     started = true;
-    [...new Set(counters.map(node => node.dataset.articleViewSummary))].forEach(read);
+    const ids = [...new Set(counters.map(node => node.dataset.articleViewSummary))];
+    for (let i = 0; i < ids.length; i += 20) read(ids.slice(i, i + 20));
   }
   document.addEventListener('visibilitychange', start);
   document.addEventListener('prerenderingchange', start);

@@ -13,6 +13,8 @@ const out = path.join(root, 'dist');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const assetVersion = name => require('node:crypto').createHash('sha256').update(read('public/'+name)).digest('hex').slice(0,10);
 const communityAssets = {css:assetVersion('community.css'),js:assetVersion('community.js')};
+const journalAssets = {css:assetVersion('site.css'),js:assetVersion('site.js'),browse:assetVersion('journal.js'),
+  views:assetVersion('article-views.js'),summaries:assetVersion('view-summaries.js')};
 const config = JSON.parse(read('content/site.json'));
 const assets = JSON.parse(read('content/assets.json'));
 const imageLayouts = JSON.parse(read('content/image-layouts.json'));
@@ -23,10 +25,11 @@ const fieldNotes = fs.readdirSync(path.join(root, 'content/field-notes')).filter
   .map(name => JSON.parse(read(`content/field-notes/${name}`))).sort((a, b) => b.date.localeCompare(a.date));
 const snippets = Object.fromEntries(['header', 'footer', 'newsletter', 'collaboration', 'device-figure', 'device-video']
   .map(name => [name, read(`templates/${name}.html`)]));
-const description = 'The Margins publishes reporting, photographs and personal accounts of displacement, alongside projects on housing and water access.';
+const description = 'The Margins publishes reporting, photographs and personal accounts of displacement, alongside research on water treatment without grid electricity.';
 const accountLabels = '<span class="account-labels"><span data-account-label="guest">Log in / Sign up</span><span data-account-label="member">My profile</span><span data-account-label="pending"><span class="md-sr-only">Account</span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="3.5"/><path d="M4 21c0-5 3.5-7.5 8-7.5s8 2.5 8 7.5"/></svg></span></span>';
 const legacyRoutes = Object.fromEntries(Object.entries(pages).map(([name, page]) => [name, page.path]));
 legacyRoutes[''] = '/';
+legacyRoutes.housing = pages.solutions.path;
 const seen = new Set();
 for (const article of articles) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(article.id) || seen.has(article.id)) throw new Error('Invalid or duplicate article id');
@@ -48,7 +51,7 @@ for (const article of articles) {
       if (block.type === 'paragraph') content.push(...imagesAt(++paragraphs));
     }
     article.content = content;
-    article.thumbnail = layout[0]?.src || article.thumbnail;
+    article.thumbnail = article.thumbnail || layout[0]?.src;
   }
   article.readTime = estimateReadingTime(renderArticle(article, snippets, assets), article.reportingNote, article.readingTimeExtraMinutes || 0).label;
   legacyRoutes[`reporting/${article.id}`] = articlePath(article);
@@ -101,7 +104,8 @@ function documentFor({ title, pathname, body, active, summary = description, art
 <meta property="og:type" content="${article ? 'article' : 'website'}">
 ${article && article.content.find(b => b.type === 'image') ? `<meta property="og:image" content="${config.siteUrl}${assets[article.content.find(b => b.type === 'image').src].src}">` : ''}
 <link rel="alternate" type="application/rss+xml" title="The Margins — new articles" href="/feed.xml">
-<link rel="stylesheet" href="/site.css">
+<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css?v=${journalAssets.css}">
 <link rel="stylesheet" href="/community.css?v=${communityAssets.css}">
 ${pathname === '/account/' ? '<meta name="robots" content="noindex">' : ''}
 ${metadata}
@@ -116,11 +120,12 @@ ${snippets.newsletter}
 ${snippets.footer}
 <div class="mj-announcement" aria-live="polite" data-mj-announcement></div>
 </div>
-<script src="/site.js" defer></script>
+<script src="/site.js?v=${journalAssets.js}" defer></script>
+${pathname === '/articles/' ? `<script src="/journal.js?v=${journalAssets.browse}" defer></script>` : ''}
 <script src="/newsletter-client.js" defer></script>
 <script src="/community.js?v=${communityAssets.js}" defer></script>
-${article ? '<script src="/article-views.js" defer></script>' : ''}
-${body.includes('data-article-view-summary=') ? '<script src="/view-summaries.js" defer></script>' : ''}
+${article ? `<script src="/article-views.js?v=${journalAssets.views}" defer></script>` : ''}
+${body.includes('data-article-view-summary=') ? `<script src="/view-summaries.js?v=${journalAssets.summaries}" defer></script>` : ''}
 </body>
 </html>
 `;
@@ -137,7 +142,7 @@ for (const [name, page] of Object.entries(pages)) {
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(path.join(directory, 'index.html'), documentFor({
     title: page.title, pathname: page.path,
-    body: name === 'home' ? renderHome(hydrateCommunity(read('content/pages/home.html')), articles, config, assets, snippets) : read(`content/pages/${name}.html`),
+    body: name === 'home' ? renderHome(hydrateCommunity(read('content/pages/home.html')), articles, assets, snippets) : read(`content/pages/${name}.html`),
     active: page.parent || name
   }));
 }

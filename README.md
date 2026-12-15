@@ -35,9 +35,9 @@ match a member ID. Their byline links to the Contributors section of `/about/`. 
 includes a role, without follower or following counts. Research mentorship
 is acknowledged separately under Special thanks.
 
-Field Notes also supports verified email sign-in, photo submissions, comments,
-likes and recorded views. Ordinary accounts can interact and apply to become
-members; approved members can upload and submit Field Notes. Full articles are
+Notes on Displacement supports photo submissions, comments and likes. Signed-in
+members can write notes. The page no longer requests or displays view counts.
+Full articles are
 sent to the editor by email. Submitted notes and comments await editorial review.
 Approved submissions are served dynamically; publishing a member's note does not
 require rebuilding the journal. Existing notes remain readable without JavaScript.
@@ -49,14 +49,14 @@ contribution links continue to open an email draft addressed to Jerry.
 
 Create a JSON file in `content/articles/` using an existing article as a guide. The `id` is the permanent URL slug. Use `title` for the full search/share title, `displayTitle` for the short main headline, `deck` for its subtitle, and `subtitle` for the introduction shared by the homepage, listings and article. `format`, `region` and `tag` describe the article in listings. Keep image captions and credits with the image content blocks and register image files in `content/assets.json`.
 
-The build automatically places published article files into:
+The build places published articles on the following pages.
 
-- The homepage: one feature selected by `featuredArticle` in `content/site.json`, plus the four most recent other stories.
-- `/articles/`: all articles on one page, newest first by original publication date, with topic pages and a small metadata search index.
-- `/archive/`: twelve compact entries per page, grouped by year, with individual year pages.
-- Related reading at the end of each article, and the sitemap.
+- Journal shows the latest seven articles once each. The newest leads the page, followed by six stories and a link to the directory.
+- `/articles/` lists every article in descending order by displayed date. A linked byline opens that writer's articles.
+- `/archive/` groups entries by year, with twelve per page and individual year pages.
+- Articles also appear under related reading and in the sitemap.
 
-The first two photos of a story alternate every three seconds on the homepage. Readers can pause or change photos; rotation stops offscreen, while the browser tab is hidden, and while hovering or using the keyboard. Reduced-motion preferences disable automatic rotation and page-transition effects. Search enhances the static directories; all topic, year and pagination links also work without JavaScript.
+The front page and directory use each story's thumbnail or its first photo as a fallback. The full list and articles remain readable without JavaScript. Newsreader, Source Serif 4 and Libre Franklin are self-hosted with licenses in `public/fonts/`.
 
 Do not edit generated files in `dist/`. Edit the appropriate content file, update `feed.xml` with `python3 scripts/build_feed.py` when adding an article, then commit the changes. `sitemap.xml` is generated during every build. `npm test` checks page generation, old links, article content and the newsletter request behavior.
 
@@ -68,7 +68,8 @@ See `EMAIL-SETUP.md` for the welcome-email setup and `RSS-SETUP.md` for article 
 
 ## Article page views
 
-`api/views.js` records article page loads in an external Redis database. Totals
+`api/views.js` records an article view after five visible seconds, at most once per browser
+receipt and article every 30 minutes. Totals in Redis
 are independent of the generated site and are not reset by builds or deploys.
 The small byline counter appears after storage is connected; missing credentials
 or provider errors leave it hidden. See `VIEWS-SETUP.md` for connection,

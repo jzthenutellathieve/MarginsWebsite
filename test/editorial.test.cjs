@@ -31,16 +31,16 @@ test('all articles remain on one page without topic divisions as the journal gro
   assert.ok(!main[0].body.includes('md-topics'));
 });
 
-test('homepage features selected stories and previews the seven newest articles', () => {
+test('homepage leads with the newest story and shows seven different articles', () => {
   const html = renderHome(read('content/pages/home.html').replace('{{fieldNotePreview}}', ''), fixtures,
-    {featuredArticles:['fixture-24','fixture-1']}, assets,
+    assets,
     {'device-video':'<p>Video</p>',collaboration:'<p>Collaboration</p>'});
-  assert.equal((html.match(/data-mj-story>/g) || []).length,9);
-  assert.equal((html.match(/class="md-lead-story"/g) || []).length,2);
-  const titles = [...html.matchAll(/<h3><a[^>]+href="\/articles\/(fixture-\d+)\/"/g)].map(match => match[1]);
-  assert.deepEqual(titles.slice(0,2), ['fixture-24','fixture-1']);
-  assert.deepEqual(titles.slice(2), [...fixtures].reverse().slice(0, 7).map(article => article.id));
-  assert.match(html, /data-mj-pause/);
+  assert.equal((html.match(/data-mj-story>/g) || []).length,7);
+  assert.equal((html.match(/class="md-entry md-first"/g) || []).length,1);
+  const titles = [...html.matchAll(/<h2><a[^>]+href="\/articles\/(fixture-\d+)\/"/g)].map(match => match[1]);
+  assert.deepEqual(titles, [...fixtures].reverse().slice(0, 7).map(article => article.id));
+  assert.equal((html.match(/fetchpriority="high"/g) || []).length, 1);
+  assert.match(html, /href="\/articles\/">More articles/);
   const index = searchIndex(fixtures,assets);
   assert.equal(index.articles.length,25);
   assert.equal(index.pageSize,25);

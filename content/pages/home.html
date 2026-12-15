@@ -1,7 +1,8 @@
 <section data-mj-page="home" aria-label="The journal">
-  <section class="md-home-feature" aria-labelledby="featured-title">
-      <div class="md-section-rule"><h2 id="featured-title">Featured articles</h2><a href="/articles/">All articles <span aria-hidden="true">→</span></a></div>
-      <div class="md-featured-grid">{{featured}}</div>
+  <section class="md-front" aria-labelledby="journal-title">
+    <h1 class="md-sr-only" id="journal-title">The Margins</h1>
+    <div class="md-article-list" data-layout="magazine">{{recent}}</div>
+    <p class="md-more-articles"><a href="/articles/">More articles <span aria-hidden="true">→</span></a></p>
   </section>
   <div class="md-home-top">
     <section class="md-field-notes" aria-labelledby="field-notes-title">
@@ -10,7 +11,7 @@
       <p class="md-home-note-invite"><a href="/field-notes/#share-a-note">Write a note →</a></p>
     </section>
   <section class="md-work md-home-projects" aria-labelledby="work-title">
-    <div class="md-section-rule"><h2 id="work-title">Projects</h2><a href="/projects/">All projects <span aria-hidden="true">→</span></a></div>
+    <div class="md-section-rule"><h2 id="work-title">Projects</h2><a href="/projects/">Project overview <span aria-hidden="true">→</span></a></div>
     <div class="md-work-grid">
       <div class="md-lab-feature">
         <h3><a href="/projects/water/" class="md-title-link">Water treatment without grid electricity</a></h3>
@@ -25,17 +26,7 @@
         </div>
         <a class="md-text-link" href="/projects/water/">Explore the water project <span aria-hidden="true">→</span></a>
       </div>
-      <div class="md-housing-feature">
-        <h3><a href="/projects/housing/" class="md-title-link">Finding a place to live</a></h3>
-        <p>Rental searches in Long Beach: checking rent, deposits and application requirements, and recording the terms for case managers.</p>
-        <a class="md-text-link" href="/projects/housing/">Explore the housing project <span aria-hidden="true">→</span></a>
-      </div>
     </div>
   </section>
   </div>
-  <section class="md-recent" aria-labelledby="recent-title">
-    <div class="md-section-rule"><h2 id="recent-title">Articles</h2></div>
-    <div class="md-home-article-list">{{recent}}</div>
-    <p><a class="md-text-link" href="/articles/">All articles <span aria-hidden="true">→</span></a></p>
-  </section>
 </section>

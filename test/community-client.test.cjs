@@ -444,3 +444,14 @@ test('the code step identifies the destination and resends only after the cooldo
   assert.equal(request.hidden,false);
   assert.equal(verify.hidden,true);
 });
+
+test('notes still show likes and comments but never display or submit views', async () => {
+  const app = page({ noteDetails: { likes: 3, views: 123, comments: [] } });
+  await app.settle();
+  assert.ok(app.requests.some(r => r.url.includes('action=note')));
+  assert.ok(!app.requests.some(r => r.url.includes('action=view')));
+  assert.doesNotMatch(app.feed.textContent, /123 views/);
+  assert.match(app.feed.textContent, /3 likes/i);
+  assert.match(app.feed.textContent, /comment/i);
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../public/community.js'), 'utf8'), /api\(['"]view['"]/);
+});

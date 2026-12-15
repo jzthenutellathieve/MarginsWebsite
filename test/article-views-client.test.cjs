@@ -6,33 +6,66 @@ const script = fs.readFileSync(require.resolve('../public/article-views.js'), 'u
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function page({visible = true, prerendering = false, fetchImpl} = {}) {
-  const requests = [], timers = [], listeners = {};
+  const requests = [], timers = new Map(), listeners = {};
   const counter = {dataset:{articleViews:'sand-cartels-southeast-asia'}, hidden:true};
   let serial = 0;
   const on = (name, callback) => {listeners[name] = callback;};
   const document = {visibilityState:visible ? 'visible' : 'hidden', prerendering,
     querySelector:() => counter, addEventListener:on};
-  const window = {crypto:{randomUUID:() => `load-${++serial}`}, addEventListener:on,
-    setTimeout:fn => timers.push(fn)};
+  const window = {addEventListener:on,
+    setTimeout:(fn, ms) => {timers.set(++serial, {fn, ms}); return serial;},
+    clearTimeout:id => timers.delete(id)};
   vm.runInNewContext(script, {document, window, AbortSignal, fetch:async (url, options) => {
     requests.push({url, ...JSON.parse(options.body)});
-    return fetchImpl ? fetchImpl(requests.length) : {ok:true, json:async () => ({ready:true, views:requests.length})};
+    return fetchImpl ? fetchImpl(requests.length) : {ok:true, json:async () => ({ready:true, views:requests.length,waitMs:requests.length === 1 ? 5000 : 0})};
   }});
-  return {requests, timers, counter, document, emit:(event, value = {}) => listeners[event]?.(value)};
+  function tick(delay) {
+    const [key, {fn, ms}] = timers.entries().next().value;
+    assert.equal(ms, delay);
+    timers.delete(key);
+    fn();
+  }
+  return {requests, timers, tick, counter, document, emit:(event, value = {}) => listeners[event]?.(value)};
 }
 
-test('one visible page load counts once; returning through browser history counts a new visit', async () => {
+test('only a visible five-second timer requests a count, restoring history checks eligibility again', async () => {
   const p = page();
   p.emit('pageshow', {persisted:false});
   p.emit('visibilitychange');
   await flush();
-  assert.equal(p.requests.length, 1);
-  assert.equal(p.counter.textContent, ' · 1 view');
+  assert.deepEqual(p.requests.map(r => r.action), ['start']);
+  assert.equal(p.counter.textContent, '1 view');
+  p.tick(5000);
+  await flush();
+  assert.equal(p.counter.textContent, '2 views');
+  assert.equal(p.timers.size, 0);
   p.emit('pageshow', {persisted:true});
   await flush();
-  assert.equal(p.requests.length, 2);
-  assert.notEqual(p.requests[0].eventId, p.requests[1].eventId);
-  assert.equal(p.counter.textContent, ' · 2 views');
+  assert.deepEqual(p.requests.map(r => r.action), ['start','count','start']);
+  assert.equal(p.timers.size, 0);
+});
+
+test('hiding the page cancels the timer, a fast reload cannot submit a view', async () => {
+  const p = page({fetchImpl:async () => ({ok:true,json:async () => ({ready:true, views:9, waitMs:5000})})});
+  await flush();
+  p.document.visibilityState = 'hidden';
+  p.emit('visibilitychange');
+  assert.equal(p.timers.size, 0);
+  p.document.visibilityState = 'visible';
+  p.emit('visibilitychange');
+  await flush();
+  assert.equal(p.timers.size, 1);
+  p.emit('pagehide');
+  assert.equal(p.timers.size, 0);
+  assert.deepEqual(p.requests.map(r => r.action), ['start','start']);
+});
+
+test('a late response cannot create a timer on an abandoned page', async () => {
+  const p = page();
+  p.emit('pagehide');
+  await flush();
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.counter.hidden, true);
 });
 
 test('hidden tabs and prerendered documents wait for a visible visit', async () => {
@@ -47,18 +80,18 @@ test('hidden tabs and prerendered documents wait for a visible visit', async () 
   assert.equal(p.requests.length, 1);
 });
 
-test('a lost response retries the same page-load ID instead of counting twice', async () => {
+test('a lost response retries the same action once', async () => {
   const p = page({fetchImpl:async n => {
     if (n === 1) throw new Error('Response lost');
     return {ok:true, json:async () => ({ready:true, views:15})};
   }});
   await flush();
-  assert.equal(p.timers.length, 1);
-  p.timers.shift()();
+  assert.equal(p.timers.size, 1);
+  p.tick(1000);
   await flush();
   assert.equal(p.requests.length, 2);
-  assert.equal(p.requests[0].eventId, p.requests[1].eventId);
-  assert.equal(p.counter.textContent, ' · 15 views');
+  assert.deepEqual(p.requests.map(r => r.action), ['start','start']);
+  assert.equal(p.counter.textContent, '15 views');
 });
 
 test('unconfigured storage leaves the counter hidden and does not show a fabricated zero', async () => {
@@ -66,5 +99,5 @@ test('unconfigured storage leaves the counter hidden and does not show a fabrica
   await flush();
   assert.equal(p.counter.hidden, true);
   assert.equal(p.counter.textContent, undefined);
-  assert.equal(p.timers.length, 0);
+  assert.equal(p.timers.size, 0);
 });

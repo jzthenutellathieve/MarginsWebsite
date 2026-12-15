@@ -22,10 +22,15 @@ test('declared authors appear consistently in the article, cards, search and str
   const article = { id: 'new-article', title: 'An article', subtitle: 'A summary', date: 'November 7, 2026',
     readTime: '3 min', authors: [{ name: 'JSON' }, { name: 'Michael', type: 'Person' }], content: [], citations: [] };
   const expected = 'JSON & Michael';
-  assert.match(renderArticle(article, {}, {}), /JSON &amp; Michael · Published November 7, 2026/);
+  const {JSDOM} = require('jsdom');
+  const header = new JSDOM(renderArticle(article, {}, {})).window.document;
+  assert.deepEqual([...header.querySelectorAll('[data-writer]')].map(a => a.textContent), ['JSON', 'Michael']);
+  assert.equal(header.querySelector('.md-entry-date').textContent, 'Published November 7, 2026');
   const templates = Object.fromEntries(['reporting', 'archive'].map(name =>
     [name, fs.readFileSync('content/pages/' + name + '.html', 'utf8')]));
-  assert.match(collectionPages([article], templates, {})[0].body, /JSON &amp; Michael · <time/);
+  const listing = collectionPages([article], templates, {})[0].body;
+  assert.equal(new JSDOM(listing).window.document.querySelector('.md-entry-author').textContent, expected);
+  assert.match(listing, /<time datetime="2026-11-07">Published November 7, 2026<\/time>/);
   assert.equal(searchIndex([article], {}).articles[0].author, expected);
   assert.deepEqual(schemaAuthors(article), [
     { '@type': 'Person', name: 'JSON' }, { '@type': 'Person', name: 'Michael' }

@@ -26,32 +26,31 @@ database or changing the permanent article ID changes which total is available.
 
 ## What counts
 
-- Opening an article in a visible tab adds one page view.
-- Refreshing adds one page view. Returning from the browser's back/forward cache
-  also adds one view when the article becomes visible again.
-- A background/prerendered page counts when it becomes visible.
-- A network retry uses the same page-load ID and does not add a second view.
-- Reading totals with GET, visiting the homepage or listings, and preview
-  deployments do not increment production totals.
-- Homepage story cards show the same stored totals using GET requests. Returning
-  to the homepage through browser history refreshes those totals without adding
-  article views.
-- Known crawler, preview and headless user agents are filtered on a best-effort
-  basis. A public counter cannot authenticate every visitor as a human.
-- This is **page views**, including repeat visitors, not unique readers, reading
-  completion, subscribers, or a measure of impact. JavaScript blocking and
-  network failure can prevent a view being recorded.
+- The page first shows the existing total. It requests a new view after five
+  continuous seconds in a visible tab. Hiding or leaving cancels that timer.
+- Redis checks the elapsed time and counts at most once for that browser
+  receipt and article during the 30 minutes following an accepted view.
+  Reloads, duplicate tabs sharing a receipt, retries and history navigation
+  cannot add another view during that window.
+- Existing totals retain views collected under the previous page-load rule.
+  No migration, reset or estimate of historical duplicates is involved.
+- The homepage, lists and related stories read totals in batches. GET requests,
+  old page-load events, previews, prerenders and known crawlers add no views.
+- These figures measure qualifying views. Separate browsers, cookie clearing
+  and automation can affect the count. Disabled cookies, JavaScript blocking
+  and network failures can prevent a view being counted.
 
-The browser sends only the permanent article ID and a random page-load ID. This
-counter stores no email addresses, persistent visitor cookies, or IP addresses.
-The hosting provider may keep its normal request logs independently.
+The server issues an independent random receipt per article in a short-lived,
+first-party HttpOnly cookie scoped to /api/views over HTTPS. Redis keeps the
+pending or counted receipt for 30 minutes. The counter stores no email or IP
+addresses. The hosting provider may keep its normal request logs independently.
 
 ## Initial value and historical imports
 
 New articles start at zero. There is no fixed starting number in the client,
-HTML, article JSON, environment, or build script. Successful first visits show 1.
+HTML, article JSON, environment, or build script. A first qualifying view increases the total to 1.
 Counts use stable Redis keys (`margins:article-views:{article-id}`), and those
-article hashes never expire. Only deduplication IDs expire after 24 hours.
+article hashes never expire. Only temporary visit receipts expire.
 
 If a previous analytics export supports an initial total, import that genuine
 historical number **once per article**, with the report's cutoff and source.
@@ -74,12 +73,15 @@ the import cannot reset the recorded portion.
 
 ## Verify after connecting
 
-1. Open an article on the production domain. The byline should show its views.
-2. Refresh once and confirm the count increases by one.
-3. Read `/api/views?id=after-wang-fuk-court` twice; GET must not change the total.
-4. Open a second article and confirm it has its own total.
-5. Redeploy unchanged code, read the total before revisiting the article, and
-   confirm it is retained. Opening the article itself should add the next view.
+1. With an isolated database and HTTPS origin, check a known article's total
+   using GET. Reload its page several times in under five seconds each.
+2. Confirm the total is unchanged. Remain on the article for five visible
+   seconds and confirm one additional view. Reopen it within 30 minutes and
+   check that it stays unchanged even after another five seconds.
+3. Verify that opening another article qualifies independently, and that a
+   new qualifying visit after expiry can increment the first article again.
+4. Verify that two reads of `/api/views?id=after-wang-fuk-court` leave totals
+   unchanged. Redeploy and confirm that totals persist using only GET.
 
 Use a separate analytics product (for example Vercel Web Analytics or Google
 Analytics) for unique visitors, acquisition sources and reading engagement.
