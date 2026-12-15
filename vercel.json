@@ -49,12 +49,12 @@
       "permanent": true
     },
     {
-      "source": "/housing",
+      "source": "/housing/",
       "destination": "/projects/",
       "permanent": true
     },
     {
-      "source": "/projects/housing",
+      "source": "/projects/housing/",
       "destination": "/projects/",
       "permanent": true
     },

@@ -148,7 +148,9 @@ test('retired housing project leaves no public page, project description or inbo
     assert.match(text, /water/i);
   }
   const config = JSON.parse(read('vercel.json'));
-  for (const source of ['/housing','/projects/housing']) {
+  for (const oldPath of ['/housing','/projects/housing']) {
+    // Vercel normalizes a URL before checking custom redirects.
+    const source = config.trailingSlash ? oldPath + '/' : oldPath;
     const redirect = config.redirects.find(route => route.source === source);
     assert.equal(redirect.destination, '/projects/');
     assert.equal(redirect.permanent, true);
