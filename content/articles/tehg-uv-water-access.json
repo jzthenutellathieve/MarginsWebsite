@@ -18,7 +18,7 @@
     },
     {
       "type": "paragraph",
-      "text": "Published in ACS Nano in February 2026, this paper describes a manual prototype, TEHG-UV, utilizing ultraviolet light to inactivate microorganisms in water a household already has.",
+      "text": "Published in ACS Nano in February 2026, this paper describes a manual prototype, TEHG-UV, using ultraviolet light to inactivate microorganisms in water a household already has.",
       "sources": [
         1,
         2
@@ -44,7 +44,7 @@
     },
     {
       "type": "paragraph",
-      "text": "A household may practice boiling, chlorinating water, using portable UV light, or combining methods. Individuals must evaluate each solution based on energy requirements, proper dosages, contact time, and others. Chlorination can leave disinfectants for residual protection of stored water. UV disinfection requires sufficiently clear water prior to treatment and appropriate storage after treatment.",
+      "text": "A household may practice boiling, chlorinating water, using portable UV light, or combining methods. Individuals must evaluate each solution based on energy requirements, proper dosages and contact time. Chlorination can leave disinfectants for residual protection of stored water. UV disinfection requires sufficiently clear water prior to treatment and appropriate storage after treatment.",
       "sources": [
         5
       ]
@@ -141,7 +141,7 @@
     },
     {
       "type": "paragraph",
-      "text": "Can users consistently keep cranking or pedaling for the full treatment time? The trial would need to include people with limited strength or mobility. It should check what happens if someone stops early, how users spot a fault, and whether spare lamps and repairs are available."
+      "text": "Can users consistently keep cranking or pedaling for the full treatment time? The trial would need to include people with limited strength or mobility, and it should check what happens if someone stops early, how users spot a fault, and whether spare lamps and repairs are available."
     },
     {
       "type": "paragraph",
